@@ -100,8 +100,9 @@ final class MigrationSquash {
      * Plans one history: the migrations under {@code dir} ({db}/V..., beside the state). Changes nothing.
      *
      * @param name whose tables they are, as a migration's first line says it
+     * @param comments whether the DDL says what the columns hold (ddl comments)
      */
-    void plan(File dir, String name) throws IOException {
+    void plan(File dir, String name, boolean comments) throws IOException {
         File stateFile = new File(dir, STATE);
         if (!stateFile.isFile()) {
             say(String.format(
@@ -129,6 +130,11 @@ final class MigrationSquash {
         try {
             now = Schema.fromJson(read(stateFile));
             if (was != null) base = Schema.fromJson(was);
+            // A table whose last label went in this session has no comment left to tell it by.
+            for (io.elasticore.base.model.pub.rules.schema.Table t : base.tables()) {
+                io.elasticore.base.model.pub.rules.schema.Table same = now.table(t.name);
+                if (comments && t.comments() && same != null) same.comments(true);
+            }
             if (upperCase) {
                 now = now.upperCase();
                 base = base.upperCase();

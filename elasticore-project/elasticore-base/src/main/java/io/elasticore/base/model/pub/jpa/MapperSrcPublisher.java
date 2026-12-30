@@ -239,6 +239,9 @@ public class MapperSrcPublisher extends SrcFilePublisher {
                 }catch (NullPointerException e) {}
             }
 
+            // setSpec takes a text: a bare @search of an enumeration, a number or a date did not compile.
+            if ("auto".equals(condition) && !"String".equals(type)) condition = isListfield ? "in" : "eq";
+
             boolean isBetweenCondition =("between".equals(condition) ||  "~".equals(condition));
 
 

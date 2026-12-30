@@ -14,7 +14,6 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** What the two Jackson generations' JsonRows share: the columns' order, views, and the values a sheet types. */
 final class ExportColumns {
@@ -87,7 +86,12 @@ final class ExportColumns {
     private static final String[] LABEL_NAMES = {"label", "name", "desc", "description", "title"};
 
     /** Each enumeration's getters of those names that answer text, in that order. */
-    private static final Map<Class<?>, List<Method>> LABEL_GETTERS = new ConcurrentHashMap<Class<?>, List<Method>>();
+    private static final ClassValue<List<Method>> LABEL_GETTERS = new ClassValue<List<Method>>() {
+        @Override
+        protected List<Method> computeValue(Class<?> type) {
+            return labelGetters(type);
+        }
+    };
 
     /**
      * A constant's label column as the generated enumeration holds it: the first of label, name, desc, description
@@ -95,8 +99,7 @@ final class ExportColumns {
      * the enumeration. Null when it has none (or it is empty there).
      */
     static String labelColumn(Enum<?> constant, Object shown) {
-        Class<?> type = constant.getDeclaringClass();
-        for (Method getter : LABEL_GETTERS.computeIfAbsent(type, ExportColumns::labelGetters)) {
+        for (Method getter : LABEL_GETTERS.get(constant.getDeclaringClass())) {
             Object text;
             try {
                 text = getter.invoke(constant);

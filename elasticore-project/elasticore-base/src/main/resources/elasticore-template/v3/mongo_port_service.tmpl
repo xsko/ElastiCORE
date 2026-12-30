@@ -230,7 +230,9 @@ public class ${className} {
      */
     ${transactional}public List<Boolean> delete(List<${keyDtoClassName}> dtoList) {
         List<Boolean> result = new ArrayList<>();
+        io.elasticore.springboot3.validation.RowKey.rows(dtoList);
         for (${keyDtoClassName} dto : dtoList) {
+            ${keyRequired}
             result.add(this.deleteById(${pkDtoParamInfo}));
         }
         return result;

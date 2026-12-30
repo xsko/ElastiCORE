@@ -156,8 +156,14 @@ public class PortModelLoader extends AbstractModelLoader implements ConstantPara
 
         Map<String, LinkedHashMap> methods = (Map<String, LinkedHashMap>) entityMap.get(PROPERTY_METHODS);
 
-        if (methods == null)
+        if (methods == null) {
+            if (io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()) {
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "[%s] port %s has no methods:, and nothing is written for it",
+                        domainOfTheWarning(), portAdapterName));
+            }
             return null;
+        }
 
         Items<Method> methodItems = Items.create(Method.class);
 

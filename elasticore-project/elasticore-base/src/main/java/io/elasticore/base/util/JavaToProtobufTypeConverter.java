@@ -142,7 +142,7 @@ public class JavaToProtobufTypeConverter {
 
         List<String> genericTypes = parseGenericTypes(genericPart);
 
-        switch (normalizedBaseType.toLowerCase()) {
+        switch (normalizedBaseType.toLowerCase(java.util.Locale.ROOT)) {
             case "map":
                 return handleMapType(genericTypes, originalType, additionalMessages);
 
@@ -162,7 +162,7 @@ public class JavaToProtobufTypeConverter {
      * Normalize collection type names
      */
     private static String normalizeCollectionType(String typeName) {
-        String lowerTypeName = typeName.toLowerCase();
+        String lowerTypeName = typeName.toLowerCase(java.util.Locale.ROOT);
 
         // Map family
         if (lowerTypeName.equals("hashmap") || lowerTypeName.equals("linkedhashmap") ||
@@ -324,7 +324,7 @@ public class JavaToProtobufTypeConverter {
      */
     private static boolean isPrimitiveTypeName(String type) {
         // Convert to lowercase and compare with primitive types
-        String lowerType = type.toLowerCase();
+        String lowerType = type.toLowerCase(java.util.Locale.ROOT);
         return lowerType.equals("bool") || lowerType.equals("int32") ||
                 lowerType.equals("int64") || lowerType.equals("float") ||
                 lowerType.equals("double") || lowerType.equals("string");

@@ -203,7 +203,7 @@ public class MongoDddRules implements CodeRules, io.elasticore.base.model.pub.ru
         // The adapter draws the key of a new document itself, where it has none: here one the client sent for a
         // @sequence is cleared, and nothing is drawn.
         FieldSpec pk = e.pkField();
-        boolean cleared = MongoDocs.sequenced(pk) && !pk.hasDslAny("primitive", "prim");
+        boolean cleared = MongoDocs.sequenced(pk);
         c.var(
                 "createIdReset",
                 cleared ? "\n        " + c.syntax().statement(c.syntax().setter("entity", pk.name(), "null")) : "");

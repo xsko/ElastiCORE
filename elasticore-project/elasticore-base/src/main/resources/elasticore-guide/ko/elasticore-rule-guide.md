@@ -399,7 +399,7 @@ DDD 번들에서 루트의 필드는 **기본으로 잠깁니다**. 공개 sette
 
 | 필드 종류 | setter | 요청(POST) | 요청(PUT) | 바꾸는 방법 |
 |---|---|---|---|---|
-| 기본 (잠김) | `protected` | 받음 | 같은 값이면 통과, 다르면 **422** | 루트의 메서드 |
+| 기본 (잠김) | `protected` | 받음 | 같은 값이면 통과, 다르면 **422** (멤버 목록은 보내기만 해도 **422**) | 루트의 메서드 |
 | `@behavior` | `protected` | 받지 않음 (`READ_ONLY`) | 받지 않음 | 루트의 메서드 |
 | `@readonly` / `@noinput` | `protected` (`@editable` 루트는 `public`) | 받지 않음 (`READ_ONLY`) | 받지 않음 | 서버 코드: 새 루트는 `creation()`, 그 뒤는 루트의 메서드 (`@editable` 루트는 `beforeSave` 의 setter) |
 | `@editable` | `public` | 받음 | 받음 | setter, PUT |
@@ -421,7 +421,7 @@ Item:                             # 기준정보 - 필드 단위로 고치는 �
 
 - **만드는 길은 `creation()`**: 매퍼는 잠긴 필드를 `to.creation()::setOrderNo` 로 씁니다.
   새 루트에는 무엇이든 받고, 저장되었거나 조회된 루트(`@PostLoad`/`@PostPersist` 로 표시)에는
-  **지금 값과 같은 값만** 받습니다. PUT 에 객체 전체를 되돌려 보내는 것은 통과하고, 잠긴 값을
+  **지금 값과 같은 값만** 받습니다. PUT 에 객체 전체를 되돌려 보내는 것은 잠긴 멤버 목록만 빼면 통과하고, 잠긴 값을
   바꾸려 하면 `InvariantViolationException` - 422 입니다 (`FixedAtCreation`).
   같은 값의 판단: `BigDecimal` 은 `compareTo`(10 과 10.00 은 같다), 참조는 식별자, 값 객체는 구성 요소.
 - **코드에서 만들 때**도 같은 길입니다: `order.creation().setOrderNo("SO-1")`
@@ -447,7 +447,7 @@ DSL 에서 사라진 것이 만들던 파일 - 마지막 `@min` 이 값 타입�
 이제 **모든 도메인을 생성한 실행**의 끝에서, 생성한 디렉터리에 있지만 이번 실행이 만들지 않은 파일 중
 다음을 만족하는 것을 지웁니다 (`REMOVED(the DSL no longer produces it)`).
 
-- 첫 줄이 3.0 해시 줄이고, 넘겨준 파일(`Initially generated ...`)이 아니며, 생성기가 쓴 그대로인 파일.
+- 넘겨준 파일(`Initially generated ...`)이 아니며 생성기가 쓴 그대로인 파일. `.elasticore/generated-base.zip` 으로, 병합을 껐으면 해시 줄로 판단합니다.
 - 수정된 파일은 지우지 않고 경고만 합니다. `-Pdomain=...` 으로 일부 도메인만 생성할 때와
   실패한 산출물이 있을 때는 정리하지 않습니다. 이번 실행에 넣지 않은 모듈의 파일도 정리하지 않습니다(`elasticore-env-guide.md` 12.6).
 
@@ -552,7 +552,7 @@ elasticore:
 | `<Domain>OutboxMessage` | 엔티티 (`<prefix>outbox` 테이블): 애그리거트 종류·ID, 이벤트 타입, JSON, 발생 시각, 발행 시각, 시도 횟수, 마지막 오류 |
 | `<Domain>OutboxRepository` | 미발행 100건을 순서대로 잠가서 읽는 조회 |
 | `<Domain>OutboxRecorder` | 모든 이벤트를 `BEFORE_COMMIT` 에 JSON 으로 기록 — 변경이 커밋되면 메시지도 있고, 롤백되면 없다 |
-| `<Domain>OutboxRelay` | `relay()`: 미발행 메시지를 `OutboxPublisher` 로 보내고 성공 시 발행 처리. 실패하면 그 애그리거트의 뒤 메시지는 멈추고(순서 보장) 다음 번에 재시도. `elasticore.outbox.max-attempts`(기본 10)번 실패한 메시지는 따로 빼 두어 뒤를 막지 않는다. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` — 앱이 `@EnableScheduling` 하면 주기 실행 |
+| `<Domain>OutboxRelay` | `relay()`: 미발행 메시지를 `OutboxPublisher` 로 보내고 성공 시 발행 처리. 실패하면 그 묶음의 뒤 메시지는 멈추고(순서 유지) 다음 번에 재시도. 순서는 릴레이가 하나일 때 지켜집니다. 관계형 DB 에서는 여러 인스턴스가 서로 잠그지 않은 행을 나누어 보내므로, 한 인스턴스가 앞 메시지를 보내는 동안 다른 인스턴스가 뒤 메시지를 먼저 보낼 수 있습니다. 받는 쪽에 순서가 필요하면 한 인스턴스에서만 실행하세요. `elasticore.outbox.max-attempts`(기본 10)번 실패한 메시지는 따로 빼 두어 뒤를 막지 않는다. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` — 앱이 `@EnableScheduling` 하면 주기 실행 |
 | `<Domain>OutboxTransactions` | MongoDB 만 (`mode: mongo`, 3.1 부터): 도메인의 `MongoTransactionManager` (`<domain>MongoTransactionManager`, 도메인 코드의 모든 트랜잭션이 이름으로 지정), 그리고 서버가 레플리카 셋이 아니거나 - MongoDB 트랜잭션에는 레플리카 셋, MongoDB 4.4 이상이 필요 (`--replSet` 노드 하나면 충분) - 다른 저장소의 매니저가 빠지면 시작할 때 경고. 메시지는 시퀀스로 번호를 받는 문서이고, 릴레이는 바꾼 메시지를 하나씩 씀 (한 트랜잭션이 아님); 인스턴스 하나에서 돌릴 것 |
 
 애플리케이션이 쓰는 것은 전송 하나입니다:
@@ -882,7 +882,7 @@ Spring Data 리포지터리를 그대로 흉내 내고 포트라 부르기는 �
 두면 `Pageable` 과 `Specification` 이 결국 도메인에 들어옵니다. 의존을 없앤 게 아니라
 이름만 바꾼 것입니다.
 
-애그리거트를 넘거나 페이징하는 질의는 **read model 의 일**입니다(17장). 그래서 검색은
+애그리거트를 넘거나 페이징하는 질의는 **read model 의 일**입니다. 그래서 검색은
 도메인 포트가 아니라 **응용 계층의 조회 포트**로 갑니다.
 
 ##### 응용 서비스는 포트만 받습니다
@@ -946,7 +946,7 @@ public class OrderRepositoryAdapter implements OrderRepositoryPort, OrderQueryPo
 | 생성(`save`)에 이미 있는 식별자 | 거절 (`DuplicateKeyException`). 덮어쓰지 않음 | 409 |
 | 수정에 보낸 `version` 이 행의 것과 다름 | 거절 (`ObjectOptimisticLockingFailureException`) | 409 |
 | 수정이 보낸 값이 제약 위반 (`@Size` 등) | 거절 (`ConstraintViolationException`). 보낸 필드만 검사 | 400 |
-| 행의 키가 없는 수정 | 거절 (`BadRequestException`, 코드 `key.required`). `PUT /batch` 도 같음 | 400 - `itemId is missing: it says which row to update` |
+| 행의 키가 없는 수정·삭제 | 거절 (`BadRequestException`, 코드 `key.required`). `PUT /batch`, `POST /delete` 도 같음 | 400 - `itemId is missing: it says which row is meant` |
 | 없는 행 수정 | `EntityNotFoundException` | 404 |
 | 요청이 가리킨 행이 없음 - 다른 애그리거트를 id 로 참조 (`loan.memberId`, 주문 줄의 `itemId`), 값 객체 안의 참조(`home.clerk`)와 모델이 가진 필드로 가리키는 `@joinBy` 도 같음 | `InvariantViolationException`, 코드 `reference.<Entity>.<relation>` (DDD 번들, 저장 전 `requireReferences`) | 404 - `Member 99 does not exist` |
 | 지금 상태로는 할 수 없는 명령·삭제 (`states:`) | `InvariantViolationException`, 코드 `state.…` | 409 |
@@ -1123,7 +1123,7 @@ HTTP/1.1 409
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | 컨트롤러 전의 거절 (`RequestShapeErrors`; 제목 `error.<code>.title`, 문장 `error.<code>`) | 405 `{0}` 메서드, 415 `{0}` 본문 형식, 406 `{0}` 낼 수 있는 형식 |
 | `error.no-such-path`, `error.missing-value` | 없는 경로(404 `not-found`)의 문장, 없는 파라미터의 필드 메시지 | `{0}` 경로 / - |
 | `reference-incomplete` | 키 필드가 여럿인 행을 가리키면서 그중 일부만 보냄 (400) | `{0}` 참조, `{1}` 빠진 필드 |
-| `key.required` | 어느 행인지 알 수 없는 수정 (400, 제목 `error.bad-request.title`) | `{0}` 키 필드 |
+| `key.required` | 어느 행인지 알 수 없는 수정·삭제 (400, 제목 `error.bad-request.title`) | `{0}` 키 필드 |
 | `row.required` | `PUT /batch` 의 행들 가운데 있는 `null` (400, 같은 제목) | `{0}` 행의 순서, 1 부터 |
 | `page.number-min`, `page.size-min`, `page.size-max` | `PageableObject.getPageable()` 이 검색 페이지를 거절 (400, 제목 `error.bad-request.title`): 음수 `pageNumber`, 1 보다 작은 `pageSize`, 검색의 상한보다 큰 `pageSize` | `{0}` 요청한 수; `.size-max` 는 `{0}` 상한, `{1}` 요청한 크기 - 숫자는 쓴 그대로 (`1000`); 값은 텍스트로 오므로 `{0}` 으로 쓰세요: `{0,number}` 는 형식화하지 못해 영어 문장이 나갑니다 |
 | `typeMismatch.<필드>` | 타입이 받지 않는 값의 필드 메시지. `typeMismatch.lines[0].quantity` 그 줄만, `typeMismatch.lines.quantity` 모든 줄. 둘 다 없으면 타입이 거절한 메시지(`Quantity`, enum 의 `fromCode` - 영어), 그것도 없으면 `error.type.number` / `.boolean` / `.text` / `.datetime` / `.enum` / `.other` | `.enum` 의 `{0}` 가능한 값 |
@@ -1137,7 +1137,7 @@ HTTP/1.1 409
 - 상태: enumeration 의 `<라벨 컬럼>_ko` 컬럼(`label_ko`, `elasticore-dsl-guide.md`), `labelLanguage` 에서는 라벨 컬럼 그 자체,
   없으면 `{0}` 이 말하는 코드(`SHIPPED`); 가능한 상태는 `{1}` 의 틀을 그대로 씁니다(`[PLACED, SHIPPED]`).
 - 메시지 번들 옆의 라벨 번들(`i18n/<domain>-labels_<언어>.properties`, 생성)에서 읽습니다. 생성된 거절은 이것을
-  `io.elasticore.springboot3.validation.Label` 값으로 넘깁니다 - 이 거절이 쓰이는 곳 어디서나: ddd·hexagonal 번들, JPA 와 MyBatis, Java 와 Kotlin.
+  `io.elasticore.springboot3.validation.Label` 값으로 넘깁니다 - 이 거절이 쓰이는 곳 어디서나: ddd·hexagonal 번들, 그리고 layered 의 생명주기 거절.
 - 기본 문구는 이 값으로 부릅니다 (`invariant.Account.annualRevenue.min={0} must be at least 0`,
   `state.PurchaseOrder.status.cancel={3} cannot cancel when {2} is {4}; it must be {5}`). DSL 에 적은 문장
   (`@min(0.01, 'price must be positive')`) 은 적은 그대로이고, 번역은 값을 써도 되고 안 써도 됩니다.

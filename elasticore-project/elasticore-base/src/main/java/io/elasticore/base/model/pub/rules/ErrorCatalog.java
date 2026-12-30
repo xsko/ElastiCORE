@@ -90,8 +90,9 @@ public final class ErrorCatalog {
         m.put("page.size-max", "pageSize must be at most {0}, not {1}");
         // References.named, ReferencedRows.require: a reference with a part of its key alone.
         m.put("reference-incomplete", "{0} is named by all the fields of its key together; missing: {1}");
-        // What an update refuses that does not say which row it is for (RowKey; 400, title error.bad-request.title).
-        m.put("key.required", "{0} is missing: it says which row to update");
+        // What an update or a delete refuses that does not say which row it is for (RowKey; 400, title
+        // error.bad-request.title).
+        m.put("key.required", "{0} is missing: it says which row is meant");
         m.put("row.required", "Row {0} is null: a batch has a row in every place");
         return m;
     }

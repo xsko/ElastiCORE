@@ -399,7 +399,80 @@ public class UpgradeSectionTest {
         }
     }
 
+    /** A search DTO the DSL declares has the name it was given: it is compared as the others are. */
+    @Test
+    public void aSearchDtoOfAnyNameIsCompared() throws Exception {
+        File p = generated("elcore-upgrade-query", "layered", QUERY);
+        File model = new File(p, "src/main/resources/blueprint/crshop/model/model.yml");
+        String yml = read(model).replace("      floor: int @search(eq) @ref(price)\n", "");
+        Files.write(model.toPath(), yml.getBytes(StandardCharsets.UTF_8));
+        check(p, "layered");
+        String item = item(section(report(p)), UpgradeSection.SEARCH);
+        assertTrue(item.contains("CrItemQuery.java`: loses `floor`"), item);
+        // A DTO that is no search DTO is no item, whatever it gains or loses.
+        assertFalse(item.contains("CrItemDTO"), item);
+    }
+
+    private static final String QUERY = String.join(
+            "\n",
+            "entity:",
+            "  CrItem:",
+            "    meta: entity @expose(20)",
+            "    fields:",
+            "      itemId: long @id @sequence",
+            "      label:  string(30)",
+            "      price:  int",
+            "",
+            "dto:",
+            "  CrItemQuery:",
+            "    meta: dto @searchable(entity=CrItem)",
+            "    fields:",
+            "      label: string @search(like)",
+            "      floor: int @search(eq) @ref(price)",
+            "");
+
+    /** What a 3.0 project wrote itself for a layered lifecycle: its command, and the line that sets the state. */
+    @Test
+    public void theProjectsOwnLifecycleIsFound() throws Exception {
+        File p = generated("elcore-upgrade-states", "layered", EVERYTHING);
+        File service = found(p, "CrShipmentService.java");
+        String text = read(service);
+        int end = text.lastIndexOf('}');
+        Files.write(
+                service.toPath(),
+                (text.substring(0, end)
+                                + "    public void ship(Long shipmentId) {}\n"
+                                + "    void arrived(CrShipmentDTO row) {\n        row.setStatus(null);\n    }\n}\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        check(p, "layered");
+        String item = item(section(report(p)), UpgradeSection.LIFECYCLE);
+        assertTrue(
+                item.contains("CrShipmentService.java`: `ship` - the generated one is `public CrShipmentDTO ship(id)`"),
+                item);
+        assertTrue(item.contains("CrShipmentService.java`: sets status (line "), item);
+        assertTrue(item.contains("on a `CrShipmentDTO`"), item);
+        assertTrue(item.contains("A row made before without a state has none"), item);
+        // The generator's own lines are none of the project's.
+        assertEquals(1, item.split(": sets ", -1).length - 1, item);
+    }
+
     // ---- the parts, without a run
+
+    /** 2.x gave both sides of a one-to-one a column as 3.0 did: its first 3.0 build is told which one goes. */
+    @Test
+    public void theInverseColumnIsSaidOfAProjectOf2xToo() {
+        Map<String, String> none = new LinkedHashMap<String, String>();
+        assertEquals("", UpgradeSection.inverseSection(none));
+        Map<String, String> one = new LinkedHashMap<String, String>();
+        one.put("[Shop] VipProfile.customer", "vip_profile\tCustomer.vipProfile");
+        String text = UpgradeSection.inverseSection(one);
+        assertTrue(text.contains("### " + UpgradeSection.ONE_TO_ONE + "\n"), text);
+        assertTrue(
+                text.contains(
+                        "- `[Shop] VipProfile.customer`: no column of its own in `vip_profile` any more; the relation"
+                                + " is the key column of `Customer.vipProfile`\n"),
+                text);
+    }
 
     @Test
     public void aSearchDtoChangeIsWhatItGainsAndLoses() {
@@ -412,7 +485,6 @@ public class UpgradeSectionTest {
                         + " ignored)",
                 UpgradeSection.searchDtoChange("src/a/XSrchDTO.java", base, now));
         assertNull(UpgradeSection.searchDtoChange("src/a/XSrchDTO.java", base, base));
-        assertNull(UpgradeSection.searchDtoChange("src/a/XDTO.java", base, now), "no search DTO");
         assertNull(UpgradeSection.searchDtoChange("src/a/XSrchDTO.java", null, now), "no base");
         String kt = "data class XSrchDTO(\n    var name: String? = null,\n    var `when`: String? = null,\n)\n";
         assertEquals(

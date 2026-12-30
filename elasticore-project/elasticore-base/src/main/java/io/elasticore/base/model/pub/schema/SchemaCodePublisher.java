@@ -600,9 +600,9 @@ public class SchemaCodePublisher implements CodePublisher {
      */
     public boolean isPrimitiveOrEnumType(String typeName, boolean isEnum) {
         if (isEnum) return true;
-        
+
         // Check if it's a primitive type
-        String lowerType = typeName.toLowerCase();
+        String lowerType = typeName.toLowerCase(java.util.Locale.ROOT);
         return lowerType.contains("string") || 
                lowerType.contains("int") || 
                lowerType.contains("long") || 
@@ -618,8 +618,8 @@ public class SchemaCodePublisher implements CodePublisher {
      * Map Java types to schema types
      */
     public String mapJavaTypeToSchemaType(String javaType, Integer length) {
-        String lowerType = javaType.toLowerCase();
-        
+        String lowerType = javaType.toLowerCase(java.util.Locale.ROOT);
+
         if (lowerType.contains("string")) {
             return length != null && length > 0 ? "string(" + length + ")" : "string";
         } else if (lowerType.equals("long") || lowerType.equals("java.lang.long")) {

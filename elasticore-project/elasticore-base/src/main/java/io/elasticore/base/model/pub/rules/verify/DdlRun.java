@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -62,6 +63,9 @@ final class DdlRun {
         /** Whether its entities are written into a module the run was not told about: its tables cannot be read. */
         boolean notWritten;
 
+        /** The members its aggregates bind (MyBatisSql.aggregateBoundaries); null where the domain rules bind none. */
+        Set<String> members;
+
         Part(
                 String domain,
                 io.elasticore.base.model.ECoreModel model,
@@ -85,11 +89,14 @@ final class DdlRun {
         Part at(String root) {
             Part p = new Part(domain, model, config, root, mybatis, entityPackage, entities, indexed);
             p.notWritten = notWritten;
+            p.members = members;
             return p;
         }
 
         /** The tables of a MyBatis domain's entities; the types they name are looked up from this domain. */
         Schema tables() {
+            // The domain generated last set its own: read with those, a root here would be refused and lose its table.
+            io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.aggregateBoundaries(members);
             return io.elasticore.base.model.core.BaseECoreModelContext.workingOn(
                     model, () -> io.elasticore.base.model.pub.rules.mybatis.MyBatisTables.of(mybatis));
         }
@@ -219,12 +226,16 @@ final class DdlRun {
      * (elcoreDdl --squash). From the states alone: no table is read, and no DDL is written.
      */
     void squash(DdlConfig project) throws IOException {
-        MigrationSquash squash = new MigrationSquash(new File(projectRoot), version(), upperCase());
+        List<File> histories = new ArrayList<File>();
+        for (Group g : groups(project).values()) if (g.migration) histories.add(migrationDir(g));
+        MigrationSquash squash = new MigrationSquash(new File(projectRoot), versionAfter(histories), upperCase());
         boolean any = false;
         for (Group g : groups(project).values()) {
             if (!g.migration) continue;
             any = true;
-            squash.plan(migrationDir(g), g.name);
+            boolean comments = true;
+            for (Part p : g.parts) comments &= p.config.comments;
+            squash.plan(migrationDir(g), g.name, comments);
         }
         if (!any) {
             problems.add("[elcore3] ddl: no migration is written for this project (elasticore { ddl { migration ="
@@ -583,6 +594,19 @@ final class DdlRun {
         List<String> why = new ArrayList<String>();
         if (!missing.isEmpty()) why.add("no source for " + String.join(", ", missing));
         if (!empty.isEmpty()) why.add("no column read for " + String.join(", ", empty));
+        // An entity whose source does not parse looks like one taken out: its table would be dropped.
+        List<String> unread = new ArrayList<String>();
+        for (Part p : g.parts) {
+            if (p.mybatis != null || reader == null || !unread.isEmpty()) continue;
+            unread.addAll(reader.unread());
+        }
+        if (!unread.isEmpty()) {
+            problems.add(String.format(
+                    "[elcore3] ddl: the tables are read off the entity sources, and %s cannot be read - correct the"
+                            + " source; nothing was written for %s",
+                    String.join(", ", unread), g.name));
+            return false;
+        }
         if (why.isEmpty()) return true;
         problems.add(String.format(
                 "[elcore3] ddl: the tables are read off the generated entity sources, and %s - run elcore3 first;"
@@ -852,7 +876,7 @@ final class DdlRun {
             }
         }
 
-        String version = version();
+        String version = versionAfter(java.util.Collections.singletonList(dir));
         io.elasticore.base.model.pub.rules.base.ServiceAccessRules.loginsToReview(schema);
         List<SchemaDiff.Change> changes = SchemaDiff.between(cased(state), cased(schema));
         Map<File, String> planned = new LinkedHashMap<File, String>();
@@ -1064,12 +1088,30 @@ final class DdlRun {
         return p.startsWith(r) ? p.substring(r.length() + 1) : p;
     }
 
-    /** The migration's version: the time it was written (elasticore.ddl.now, for a test, says it). */
-    private static String version() {
+    /**
+     * The migration's version: the time it was written (elasticore.ddl.now, for a test, says it), or the second after
+     * the last one there. The clocks differ - Korea's is nine hours before a build server's in UTC - and Flyway stops
+     * at a version below one a database has run.
+     */
+    private static String versionAfter(List<File> histories) throws IOException {
         String fixed = System.getProperty("elasticore.ddl.now");
         if (fixed != null && !fixed.trim().isEmpty()) return fixed.trim();
-        return LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        long version = Long.parseLong(
+                LocalDateTime.now(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")));
+        for (File dir : histories) {
+            if (!dir.isDirectory()) continue;
+            try (java.util.stream.Stream<java.nio.file.Path> all = Files.walk(dir.toPath(), 2)) {
+                for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) all::iterator) {
+                    java.util.regex.Matcher m =
+                            WRITTEN_AT.matcher(p.getFileName().toString());
+                    if (m.matches()) version = Math.max(version, Long.parseLong(m.group(1)) + 1);
+                }
+            }
+        }
+        return String.valueOf(version);
     }
+
+    private static final java.util.regex.Pattern WRITTEN_AT = java.util.regex.Pattern.compile("V(\\d{14})__.*\\.sql");
 
     private static String ids(Set<Database> dbs) {
         List<String> out = new ArrayList<String>();

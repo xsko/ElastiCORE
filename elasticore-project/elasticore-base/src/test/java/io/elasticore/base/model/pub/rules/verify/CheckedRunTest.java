@@ -166,12 +166,16 @@ class CheckedRunTest {
     /** The generator called, handed on as a method, or named as the main class of a JVM of its own. */
     private static final Pattern PAST = Pattern.compile("RulesGenRunner(?:\\s*(?:\\.|::)\\s*(?:run|main|class)\\b|\")");
 
-    /** The rules themselves, two that run the generator of another version, and one that writes no file and asks the rules. */
+    /**
+     * The rules themselves, two that run the generator of another version, one that writes no file and asks the rules, and
+     * one with a run that has to ask the clock: CheckedRun gives each run a time of its own.
+     */
     private static final List<String> MAY = Arrays.asList(
             "CheckedRun.java",
             "CheckedRunTest.java",
             "ReleasedGenerator.java",
             "NestedRowsOffTest.java",
+            "RunsOfOneProjectTest.java",
             "WordProbes.java");
 
     @Test

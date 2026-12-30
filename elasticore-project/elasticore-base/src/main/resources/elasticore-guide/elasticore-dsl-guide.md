@@ -66,7 +66,7 @@ Written by hand, the same fact is written four times in four places, and the bui
 | A state that can be deleted | One line in the same `states:` | `delete: CANCELLED` |
 | Business metric | One line `name: expression @mark -- description` | `revenue: sum(PurchaseOrder.total) where status != CANCELLED @terms(sales, 매출액) -- Revenue ...` |
 | Access and ownership | A mark on the `meta:` line | `@owner(customerId) @access(read=owner, create=user, cancel=owner)` |
-| Event of another context | `context:RootEvent` | `on: [shop:OrderPlaced]` (a type of another domain is named simply: `Product`; `shop:Product` only where two domains declare one) |
+| Type of another context | Its simple name | `product: Product` (`shop:Product` only where two domains declare one) |
 
 When the DSL is wrong, the generator says **in one sentence** what is wrong and how to fix it
 (`... names SHIPED, which OrderStatus does not have (it has PLACED, SHIPPED, CANCELLED)`). A person or an AI reads that sentence
@@ -471,6 +471,8 @@ entity:
 - **Where state names come from**: they are the **constant names** (`PLACED`) of the enum that is the type of that field.
   They are not the DB/JSON code values (`PLC`). If you use a name the enum does not have, the build warns and the whole lifecycle is dropped
   (see the "Build warnings" table below).
+- **Give the entity a version**: two commands sent at the same moment both read `PLACED`, so `ship` and `cancel` can both pass and the last one stays.
+  A field `version: long @jpa:Version` refuses the second with a 409 in every store. Without one the build says so.
 - **Every key other than `initial` is a command.** If you write `ship:`, you get a `ship()` command and
   `POST /api/.../{id}/ship`. You do not need to list it in `commands:`
   (write the same name in `commands:` only when the command needs parameters).
@@ -793,7 +795,7 @@ Device:
 | `checkDeletable(entity)` | `delete:` - 409 `state.Device.status.delete` before a delete by id, by key (`POST /delete`) and by search: every row a search found is checked before any is deleted |
 | DTO `status`, `approvedAt` | **Read-only**: a create or update that sends them leaves them as they are (`@JsonProperty(READ_ONLY)`, the mapper does not write them), so no update skips a move |
 | TypeScript `canApprove(dto)`, `approve(deviceId)`, `canDelete(dto)` | As for ddd; the stamp and the state are `readOnly: true` in `DeviceFields` |
-| `GET /schema/info` (`schemaInfo: model`) | `actions.operations` lists `approve` and `delete` with `["state"]`, as for ddd |
+| `GET /schema/info` (`schemaInfo: model`) | `actions` lists `approve` and `delete` with `["state"]`, as for ddd |
 
 Generated (`DeviceCoreService`, JPA Java):
 
@@ -969,7 +971,7 @@ Ossie has only 10 DataTypes: `String`, `Integer`, `Decimal`, `Float`, `Boolean`,
 - The JSON of `datetime` is `yyyy-MM-dd HH:mm:ss`, not the ISO format (`T`) (the ElastiCORE DTO convention).
 - **Several values in one field, over JPA**: `string[]` and `int[]` are kept in one text column with
   `@jpa:Convert(converter=io.elasticore.springboot3.util.StringArrayConverter.class)` (`IntegerArrayConverter`; in Kotlin `::class`). Without it Hibernate makes an array column,
-  which the generated schema does not have - the build says so. `List<string>` is stored and answered too (3.1.0), in such a column. An array takes no length. MyBatis stops the build.
+  which the generated schema does not have - the build says so. `List<string>` is stored and answered too (3.1.0), in such a column. An array takes no length. A `|` inside a text is kept (3.1.0); how each value is stored is in the env guide, section 4, "The array converters". MyBatis stops the build.
 - **Do not use types that are not in the table.** A type in the table already says the same thing: `short` and `byte` are `int`, `char` is `string(1)`,
   `OffsetDateTime` and `ZonedDateTime` are `timestamp`, and a UUID key is `string @id @genid` (without a length it is `UUID.randomUUID()`).
 - **A type's brackets and `!`**: a length is a whole number above 0 (`string(30)`), a precision and scale are `p.s` or `p,s` (`decimal(10.2)`, `money(14,2)`), and `!` comes last (`string(30)!`), with no space in between (`decimal(10,2)`). In the 3.0 code (`elcore3`; `elcoreValidate -Pstrict` fails on it) anything else is a DSL warning that names the field - `string(!00)`, a `1` typed with shift held, was read as a required string of length 0, which takes no value: `[shop] Product.memo: string(!00) - a ! inside the type is read as "required" and taken out; write it last, as in string(30)!`.
@@ -1309,7 +1311,7 @@ port:
 |------|------|
 | `dbms` | Direct database integration (native SQL) |
 | `http` | HTTP REST API integration |
-| `grpc` | gRPC service integration |
+| `proto` | gRPC service integration |
 
 For the detailed syntax and examples, see `elasticore-dsl-port-guide.md`.
 

@@ -262,6 +262,76 @@ public final class Fixtures {
 
     public static class Empty {}
 
+    /** A value object no part of which an answer shows. */
+    public static class Tally {
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+        private String code;
+
+        public String getCode() {
+            return code;
+        }
+
+        public void setCode(String code) {
+            this.code = code;
+        }
+    }
+
+    /** Has nothing but such a value. */
+    public static class Crate {
+        private Tally tally;
+
+        public Tally getTally() {
+            return tally;
+        }
+
+        public void setTally(Tally tally) {
+            this.tally = tally;
+        }
+    }
+
+    public static class CartonDTO {
+        private String title;
+        private Tally tally;
+        private List<Crate> crates;
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public Tally getTally() {
+            return tally;
+        }
+
+        public void setTally(Tally tally) {
+            this.tally = tally;
+        }
+
+        public List<Crate> getCrates() {
+            return crates;
+        }
+
+        public void setCrates(List<Crate> crates) {
+            this.crates = crates;
+        }
+    }
+
+    @GraphQlDomain("cartons")
+    public static class CartonController {
+        @QueryMapping
+        public CartonDTO carton() {
+            return null;
+        }
+
+        @MutationMapping
+        public CartonDTO createCarton(@Argument("input") CartonDTO input) {
+            return null;
+        }
+    }
+
     /** An entity: what its getters have is more than an answer may say. */
     public static class Clerk {
         private Long clerkId;

@@ -1,10 +1,8 @@
 package io.elasticore.springboot3.http;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.elasticore.runtime.port.HttpAuthProvider;
 import io.netty.channel.ChannelOption;
+import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import io.netty.handler.timeout.ReadTimeoutHandler;
@@ -54,6 +52,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -82,9 +81,26 @@ public class HttpApiClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpApiClient.class);
 
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    /** The bytes an answer may have where nothing says otherwise: 16 MB. Spring's own default is 256 KB. */
+    static final int DEFAULT_MAX_IN_MEMORY_SIZE = 16 * 1024 * 1024;
 
+    /**
+     * The TLS context of every call with ignoreSSL. One, for a connection belongs to its context: with a context
+     * for each call no connection was ever used again, nor its pool let go.
+     */
+    private static final class TrustingEveryCertificate {
+        static final SslContext CONTEXT = context();
+
+        private static SslContext context() {
+            try {
+                return SslContextBuilder.forClient()
+                        .trustManager(InsecureTrustManagerFactory.INSTANCE)
+                        .build();
+            } catch (SSLException e) {
+                throw new IllegalStateException("No TLS context for a port with ignoreSSL", e);
+            }
+        }
+    }
 
     /**
      * Creates a configured WebClient instance with the specified base URL and SSL settings.
@@ -160,14 +176,7 @@ public class HttpApiClient {
         }
 
         if (ignoreSSL) {
-            httpClient = httpClient.secure(sslContextSpec -> {
-                try {
-                    sslContextSpec.sslContext(SslContextBuilder.forClient()
-                            .trustManager(InsecureTrustManagerFactory.INSTANCE).build());
-                } catch (SSLException e) {
-                    log.error(e.getMessage(), e);
-                }
-            });
+            httpClient = httpClient.secure(spec -> spec.sslContext(TrustingEveryCertificate.CONTEXT));
         }
 
         return WebClient.builder()
@@ -341,7 +350,7 @@ public class HttpApiClient {
             return configureRequest(
                             requestSpec.uri(uriBuilder -> {
                                 URI uri = withQuery(uriBuilder, pathOnly, Collections.emptyMap(), mergedParams);
-                                log.debug("HTTP[GET] URI: {}", uri);
+                                log.debug("HTTP[GET] URI: {}", withQueryMasked(uri));
                                 return uri;
                             }),
                             null,
@@ -655,16 +664,14 @@ public class HttpApiClient {
             return configureRequest(
                             requestSpec.uri(uriBuilder -> {
                                 URI uri = withQuery(uriBuilder, pathOnly, pathValues, mergedParams);
-                                log.debug("HTTP[GET] ResponseEntity URI: {}", uri);
+                                log.debug("HTTP[GET] ResponseEntity URI: {}", withQueryMasked(uri));
                                 return uri;
                             }),
                             null,
                             headerMapList,
                             mediaType)
                     .exchangeToMono(response -> {
-                        response.headers()
-                                .asHttpHeaders()
-                                .forEach((key, value) -> log.debug("Response Header: {} -> {}", key, value));
+                        logHeaders(response);
 
                         return toEntity(response, responseType);
                     });
@@ -680,9 +687,7 @@ public class HttpApiClient {
                             mediaType,
                             codecs)
                     .exchangeToMono(response -> {
-                        response.headers()
-                                .asHttpHeaders()
-                                .forEach((key, value) -> log.debug("Response Header: {} -> {}", key, value));
+                        logHeaders(response);
 
                         return toEntity(response, responseType);
                     })
@@ -695,10 +700,16 @@ public class HttpApiClient {
         }
     }
 
+    /** The headers of an answer at DEBUG, with credentials masked as in a request's. */
+    private static void logHeaders(ClientResponse response) {
+        if (!log.isDebugEnabled()) return;
+        withCredentialsMasked(response.headers().asHttpHeaders())
+                .forEach((key, value) -> log.debug("Response Header: {} -> {}", key, value));
+    }
 
     /**
      * Performs an HTTP exchange and returns a Flux for streaming responses.
-     * 
+     *
      * @param <V> the type of the request body
      * @param <T> the type of the response elements
      * @param httpMethod the HTTP method to use
@@ -710,8 +721,14 @@ public class HttpApiClient {
      * @param mediaType the media type for the request
      * @return a Flux containing the response elements
      */
-    public static <V, T> Flux<T> exchangeForFlux(HttpMethod httpMethod, String url, String path, V sendObj, ParameterizedTypeReference<T> responseType,
-                                                 List<Map<String, String>> headerMapList, MediaType mediaType) {
+    public static <V, T> Flux<T> exchangeForFlux(
+            HttpMethod httpMethod,
+            String url,
+            String path,
+            V sendObj,
+            ParameterizedTypeReference<T> responseType,
+            List<Map<String, String>> headerMapList,
+            MediaType mediaType) {
         return exchangeForFlux(httpMethod, createWebClient(url), path, sendObj, responseType, headerMapList, mediaType);
     }
 
@@ -796,7 +813,7 @@ public class HttpApiClient {
                             // For application/json, serialize to JSON string
                             if (partMediaType.isCompatibleWith(MediaType.APPLICATION_JSON)) {
                                 try {
-                                    String jsonValue = OBJECT_MAPPER.writeValueAsString(partValue);
+                                    String jsonValue = codecs.partJson(partValue);
                                     // Use asyncPart with explicit headers for JSON data
                                     builder.part(partName, jsonValue, partMediaType);
                                     log.debug("Added JSON part '{}', length: {}", partName, jsonValue.length());
@@ -843,12 +860,23 @@ public class HttpApiClient {
             } else {
                 requestSpec.bodyValue(sendObj);
             }
+        } else if (isEmptyJson(sendObj, mediaType)) {
+            requestSpec.bodyValue(sendObj);
         }
 
         return requestSpec;
     }
 
-
+    /** An empty list, array or map is a body, [] or {}: "none of them" is no missing answer. An empty form has none. */
+    private static boolean isEmptyJson(Object sendObj, MediaType mediaType) {
+        boolean holds = sendObj instanceof Collection
+                || sendObj instanceof Map
+                || (sendObj != null && sendObj.getClass().isArray());
+        return holds
+                && (mediaType == null
+                        || (!mediaType.isCompatibleWith(MediaType.MULTIPART_FORM_DATA)
+                                && !mediaType.isCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED)));
+    }
 
     /**
      * Converts a POJO to MultiValueMap for application/x-www-form-urlencoded requests.
@@ -884,15 +912,6 @@ public class HttpApiClient {
         MultiValueMap<String, String> multiValueMap = new LinkedMultiValueMap<>();
         if (sendObj != null) {
             HttpCodecs.addQueryParams(multiValueMap, sendObj, false);
-        }
-        return multiValueMap;
-    }
-
-    private static <V> MultiValueMap<String, String> getQueryParamConvert_old(V sendObj) {
-        MultiValueMap<String, String> multiValueMap = new LinkedMultiValueMap<>();
-        if (sendObj != null) {
-            multiValueMap.setAll(OBJECT_MAPPER.convertValue(sendObj, new TypeReference<>() {
-            }));
         }
         return multiValueMap;
     }
@@ -1123,7 +1142,7 @@ public class HttpApiClient {
                 // For JSON content type, serialize the object to JSON string
                 if (partMediaType.isCompatibleWith(MediaType.APPLICATION_JSON)) {
                     try {
-                        String jsonValue = OBJECT_MAPPER.writeValueAsString(partValue);
+                        String jsonValue = HttpCodecs.PLAIN.partJson(partValue);
                         // Wrap with HttpEntity to specify Content-Type for this part
                         // CRITICAL: Include charset=UTF-8 for JSON content type (matching Postman behavior)
                         HttpHeaders partHeaders = new HttpHeaders();

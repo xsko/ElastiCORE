@@ -70,7 +70,7 @@ public class StringUtils {
     }
 
     public static String camelToSnake(String name) {
-        return name.replaceAll("([a-z])([A-Z]+)", "$1_$2").toLowerCase();
+        return name.replaceAll("([a-z])([A-Z]+)", "$1_$2").toLowerCase(java.util.Locale.ROOT);
     }
 
     public static String snakeToCamel(String name) {
@@ -81,7 +81,9 @@ public class StringUtils {
         String[] parts = name.split(splitText);
         StringBuilder camelCaseName = new StringBuilder(parts[0]);
         for (int i = 1; i < parts.length; i++) {
-            camelCaseName.append(parts[i].substring(0, 1).toUpperCase()).append(parts[i].substring(1).toLowerCase());
+            camelCaseName
+                    .append(parts[i].substring(0, 1).toUpperCase(java.util.Locale.ROOT))
+                    .append(parts[i].substring(1).toLowerCase(java.util.Locale.ROOT));
         }
         return camelCaseName.toString();
     }

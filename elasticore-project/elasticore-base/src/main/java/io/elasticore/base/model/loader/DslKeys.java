@@ -124,6 +124,24 @@ public final class DslKeys {
             "namespace.repository",
             "namespace.service"));
 
+    /** The settings that take one of a few words, the default first: another word was read as the default, unsaid. */
+    private static final Map<String, List<String>> VALUES = new LinkedHashMap<String, List<String>>();
+
+    static {
+        VALUES.put("enable", keys("true false"));
+        VALUES.put("config.nestedRows", keys("readers public"));
+        VALUES.put("config.jsonview", keys("false true auto"));
+        VALUES.put("config.outbox", keys("false true"));
+        VALUES.put("config.archTest", keys("false true"));
+        VALUES.put("config.mapping", keys("annotations xml"));
+        VALUES.put("config.referenceColumn", keys("default short field"));
+        VALUES.put("config.httpPort", keys("default spring"));
+        VALUES.put("config.ddl.separate", keys("false true"));
+        VALUES.put("config.ddl.comments", keys("false true"));
+        VALUES.put("config.graphql.enable", keys("false true yes on"));
+        VALUES.put("config.graphql.mutations", keys("false true yes on"));
+    }
+
     private DslKeys() {}
 
     private static List<String> keys(String names, String... more) {
@@ -293,6 +311,24 @@ public final class DslKeys {
             String[] at = Arrays.copyOf(path, path.length + 1);
             at[path.length] = name;
             List<String> here = below(above);
+            List<String> values = VALUES.get(setting);
+            if (values != null && e.getValue() != null) {
+                String value = String.valueOf(e.getValue()).trim();
+                if (!values.contains(value.toLowerCase(java.util.Locale.ROOT))) {
+                    String close = closest(value, values);
+                    out.add(said(
+                            file,
+                            String.format(
+                                    "%s%s: %s is none of its values (%s)%s; %s is used",
+                                    domain == null ? "" : "[" + domain + "] ",
+                                    setting,
+                                    value,
+                                    String.join(", ", values),
+                                    close == null ? "" : " - did you mean " + close + "?",
+                                    values.get(0)),
+                            at));
+                }
+            }
             if (here.contains(name)) {
                 boolean own = below(setting + ".").contains(ANY);
                 if (!own && e.getValue() instanceof Map) {

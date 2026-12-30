@@ -114,8 +114,14 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
     protected void transfer(Map<String, Object> entityMap) {
         String meta = (String) entityMap.get("meta");
         if(meta!=null) {
+            boolean ruleEngine = io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes();
             String text = LineText.text(meta);
             meta = LineText.annotations(meta);
+            if (ruleEngine) {
+                String written = meta;
+                meta = inLowerCase(meta);
+                if (!meta.equals(written)) entityMap.put("meta", meta + text);
+            }
             if ((saysDto(meta) || meta.indexOf("@pageable") >= 0 || meta.indexOf("@searchable") >= 0)
                     && !meta.contains("@expose")
                     && !meta.contains("@service")) return;
@@ -144,8 +150,11 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
                 // @expose(pageSize=50, methods="...") - or 2.x's @expose(50): the page size goes to
                 // @pageable, methods stays on @expose. Without this, everything in the brackets went
                 // to the @pageable written last, and a page size beside methods= was lost (20).
-                java.util.regex.Matcher args = EXPOSE_ARGS.matcher(meta);
-                if (args.find() && args.group(1).contains("=")) {
+                boolean service = ruleEngine && !meta.contains("@expose");
+                String word = service ? "@service" : "@expose";
+                java.util.regex.Matcher args = (service ? SERVICE_ARGS : EXPOSE_ARGS).matcher(meta);
+                boolean named = args.find() && args.group(1).contains("=");
+                if (named) {
                     String pageSize = null;
                     String methods = null;
                     for (String arg : splitArgs(args.group(1))) {
@@ -156,15 +165,15 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
                         if (eq < 0 || "pageSize".equalsIgnoreCase(key)) pageSize = value;
                         else if ("methods".equalsIgnoreCase(key)) methods = value;
                     }
-                    String expose = methods == null ? "@expose" : "@expose(methods=" + methods + ")";
-                    String rest = annotations.toString().substring("@expose".length());
+                    String expose = methods == null ? word : word + "(methods=" + methods + ")";
+                    String rest = annotations.toString().substring(word.length());
                     if (pageSize != null && rest.endsWith("@pageable")) rest = rest + "(" + pageSize + ")";
                     meta = meta.substring(0, args.start()) + expose + rest + meta.substring(args.end());
                 } else {
                     // Replace both @expose and @service patterns
                     meta = meta.replaceAll("@expose\\b", annotations.toString());
                 }
-                meta = meta.replaceAll("@service\\b", annotations.toString());
+                if (!(named && service)) meta = meta.replaceAll("@service\\b", annotations.toString());
                 entityMap.put("meta", meta + text);
             }
         }
@@ -180,6 +189,20 @@ public class DataTransferModelLoader extends AbstractModelLoader implements Cons
     /** The brackets of @expose(...), quotes and all: methods="a,b" has no bracket of its own. */
     private static final java.util.regex.Pattern EXPOSE_ARGS =
             java.util.regex.Pattern.compile("@expose\\s*\\(([^)]*)\\)");
+
+    private static final java.util.regex.Pattern SERVICE_ARGS =
+            java.util.regex.Pattern.compile("@service\\s*\\(([^)]*)\\)");
+
+    private static final java.util.regex.Pattern READ_HERE =
+            java.util.regex.Pattern.compile("(?i)@(expose|service|dto|searchable|pageable|jsonview)(?![\\w:.])");
+
+    /** The words this loader looks for in the text, as it looks for them: an annotation is read in any case. */
+    private static String inLowerCase(String meta) {
+        java.util.regex.Matcher m = READ_HERE.matcher(meta);
+        StringBuffer out = new StringBuffer();
+        while (m.find()) m.appendReplacement(out, m.group().toLowerCase(java.util.Locale.ROOT));
+        return m.appendTail(out).toString();
+    }
 
     /** The arguments of an annotation, split at the commas outside quotes. */
     static List<String> splitArgs(String text) {

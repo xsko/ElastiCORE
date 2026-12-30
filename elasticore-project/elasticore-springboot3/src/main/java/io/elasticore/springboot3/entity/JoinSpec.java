@@ -1,7 +1,9 @@
 package io.elasticore.springboot3.entity;
 
 import jakarta.persistence.criteria.*;
+import org.hibernate.query.criteria.JpaCriteriaQuery;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.util.ClassUtils;
 
 import io.elasticore.springboot3.bean.PortRows;
 import io.elasticore.springboot3.mapper.Mapper;
@@ -552,16 +554,16 @@ public class JoinSpec<T> implements Specification<T> {
     }
 
     /**
-     * ORs the given condition with the last added condition.
+     * ORs the given condition with the last added condition. Where there is none yet, it is the first condition.
      *
      * @param spec the condition to OR with the last condition
      * @return this JoinSpec for chaining
      */
     public JoinSpec<T> or(Specification<T> spec) {
-        if (spec != null && !conditions.isEmpty()) {
-            Specification<T> last = conditions.remove(conditions.size() - 1);
-            conditions.add(last.or(spec));
-        }
+        if (spec == null) return this;
+        if (conditions.isEmpty()) return and(spec);
+        Specification<T> last = conditions.remove(conditions.size() - 1);
+        conditions.add(last.or(spec));
         return this;
     }
 
@@ -588,9 +590,10 @@ public class JoinSpec<T> implements Specification<T> {
         Map<String, Root<?>> rootMap = new HashMap<>();
         Map<Class<?>, Root<?>> crossRootByType = new HashMap<>();
 
-        // 1. Create joins (order matters)
+        // 1. Create joins (order matters), those of a fetch join as the fetch itself
+        Set<String> fetched = fetchedPaths(query);
         for (JoinDef jd : joins) {
-            createJoin(root, jd, joinByPath, joinByType);
+            createJoin(root, jd, joinByPath, joinByType, fetched);
         }
 
         // 2. Create cross joins and link conditions
@@ -614,10 +617,7 @@ public class JoinSpec<T> implements Specification<T> {
             }
         }
 
-        // 3. Apply fetch joins
-        applyFetchJoins(root, query);
-
-        // 4. Combine all predicates
+        // 3. Combine all predicates
         Predicate result = cb.conjunction();
 
         for (Predicate p : linkPredicates) {
@@ -661,6 +661,15 @@ public class JoinSpec<T> implements Specification<T> {
     private void createJoin(From<?, ?> root, JoinDef jd,
                             Map<String, Join<?, ?>> joinByPath,
                             Map<Class<?>, Join<?, ?>> joinByType) {
+        createJoin(root, jd, joinByPath, joinByType, Set.of());
+    }
+
+    private void createJoin(
+            From<?, ?> root,
+            JoinDef jd,
+            Map<String, Join<?, ?>> joinByPath,
+            Map<Class<?>, Join<?, ?>> joinByType,
+            Set<String> fetched) {
         String path = resolvePath(jd.field);
         if (joinByPath.containsKey(path)) return;
 
@@ -671,7 +680,7 @@ public class JoinSpec<T> implements Specification<T> {
             // Case 1: Has explicit parent field
             String parentPath = resolvePath(parentField);
             if (!joinByPath.containsKey(parentPath)) {
-                createJoin(root, new JoinDef(parentField, jd.joinType), joinByPath, joinByType);
+                createJoin(root, new JoinDef(parentField, jd.joinType), joinByPath, joinByType, fetched);
             }
             parent = joinByPath.get(parentPath);
         } else {
@@ -691,7 +700,11 @@ public class JoinSpec<T> implements Specification<T> {
             }
         }
 
-        Join<?, ?> join = parent.join(jd.field.getName(), jd.joinType);
+        // A fetch is a join as well in Hibernate. A join beside it would read a list's rows once for each row of the
+        // other: two items came four times.
+        Join<?, ?> join = fetched.contains(path)
+                ? (Join<?, ?>) parent.fetch(jd.field.getName(), jd.joinType)
+                : parent.join(jd.field.getName(), jd.joinType);
         joinByPath.put(path, join);
 
         // Store by target entity type (type field contains the target entity class)
@@ -764,17 +777,23 @@ public class JoinSpec<T> implements Specification<T> {
         return root.get(parentPath).get(field.getName());
     }
 
-    private void applyFetchJoins(Root<T> root, CriteriaQuery<?> query) {
-        if (query.getResultType() == Long.class || query.getResultType() == long.class) {
-            return;
+    /**
+     * The paths a query fetches: those of the fetch joins and what each goes through. A query that does not answer
+     * the entity - a repository's count and exists - has nothing to fetch into.
+     */
+    private Set<String> fetchedPaths(CriteriaQuery<?> query) {
+        Class<?> answered = query.getResultType();
+        if (answered != null && !answered.isAssignableFrom(rootClass) && !rootClass.isAssignableFrom(answered)) {
+            return Set.of();
         }
+        Set<String> fetched = new HashSet<>();
         for (String path : fetchJoinPaths) {
-            String[] parts = path.split("\\.");
-            FetchParent<?, ?> fetch = root;
-            for (String part : parts) {
-                fetch = fetch.fetch(part, JoinType.LEFT);
+            for (int dot = path.indexOf('.'); dot >= 0; dot = path.indexOf('.', dot + 1)) {
+                fetched.add(path.substring(0, dot));
             }
+            fetched.add(path);
         }
+        return fetched;
     }
 
     private String resolvePath(FieldInfo<?> field) {
@@ -867,7 +886,7 @@ public class JoinSpec<T> implements Specification<T> {
         Expression<?> selectExpr;
 
         if (sq.getAggregateType() != null) {
-            subquery = query.subquery(Number.class);
+            subquery = query.subquery(aggregated(sq));
             subRoot = subquery.from(subEntity);
             selectExpr = buildAggregateExpression(sq, subRoot, cb);
         } else {
@@ -910,9 +929,31 @@ public class JoinSpec<T> implements Specification<T> {
      * @return list of maps where keys are field aliases and values are field values
      */
     public List<Map<String, Object>> findAllAsMap(EntityManager em) {
+        Selected<T> selected = select(em);
+        return maps(em.createQuery(selected.query()).getResultList(), selected.byAlias());
+    }
+
+    /** The query of the selected columns, its root, and each column by its alias. */
+    private record Selected<T>(CriteriaQuery<Tuple> query, Root<T> root, Map<String, Expression<?>> byAlias) {}
+
+    /** Each row as a map of its columns by alias. */
+    private static List<Map<String, Object>> maps(List<Tuple> tuples, Map<String, Expression<?>> byAlias) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Tuple tuple : tuples) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            for (String alias : byAlias.keySet()) {
+                map.put(alias, tuple.get(alias));
+            }
+            result.add(map);
+        }
+        return result;
+    }
+
+    /** What a list, a page and the count of distinct rows read: the same columns, conditions and order. */
+    private Selected<T> select(EntityManager em) {
         if (selectDefs.isEmpty() && scalarSubQueries.isEmpty() && !isGrouped()) {
-            throw new IllegalStateException(
-                    "No fields selected. Call select(), selectSubquery(), groupBy() or an aggregate before findAllAsMap()");
+            throw new IllegalStateException("No fields selected. Call select(), selectSubquery(), groupBy() or an"
+                    + " aggregate before findAllAsMap() or findAll()");
         }
 
         CriteriaBuilder cb = em.getCriteriaBuilder();
@@ -987,19 +1028,7 @@ public class JoinSpec<T> implements Specification<T> {
         // Apply orderBy
         applyOrderBy(root, query, cb, joinByPath, joinByType, crossRootByType, byAlias);
 
-        // Execute query
-        List<Tuple> tuples = em.createQuery(query).getResultList();
-
-        // Convert to Map
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (Tuple tuple : tuples) {
-            Map<String, Object> map = new LinkedHashMap<>();
-            for (String alias : byAlias.keySet()) {
-                map.put(alias, tuple.get(alias));
-            }
-            result.add(map);
-        }
-        return result;
+        return new Selected<>(query, root, byAlias);
     }
 
     /**
@@ -1050,6 +1079,9 @@ public class JoinSpec<T> implements Specification<T> {
     public <D> Page<D> findAll(EntityManager em, Class<D> dtoClass, Pageable pageable) {
         refuseGrouped("findAll(em, type, pageable) pages");
 
+        // Data query
+        Selected<T> selected = select(em);
+
         // Count query
         long total = count(em);
 
@@ -1057,79 +1089,31 @@ public class JoinSpec<T> implements Specification<T> {
             return new PageImpl<>(Collections.emptyList(), pageable, 0);
         }
 
-        // Data query
-        CriteriaBuilder cb = em.getCriteriaBuilder();
-        CriteriaQuery<Tuple> query = cb.createTupleQuery();
-        Root<T> root = query.from(rootClass);
-
-        // Build joins
-        Map<String, Join<?, ?>> joinByPath = new LinkedHashMap<>();
-        Map<Class<?>, Join<?, ?>> joinByType = new HashMap<>();
-        for (JoinDef jd : joins) {
-            createJoin(root, jd, joinByPath, joinByType);
-        }
-
-        // Apply cross joins and get crossRootByType
-        Map<Class<?>, Root<?>> crossRootByType = applyCrossJoins(root, query, cb, joinByPath, joinByType);
-
-        // Build selections
-        List<Selection<?>> selections = new ArrayList<>();
-        Map<String, Expression<?>> byAlias = new LinkedHashMap<>();
-        for (SelectDef sd : selectDefs) {
-            Path<?> path = resolveFieldPath(root, joinByPath, joinByType, crossRootByType, sd.field());
-            selections.add(path.alias(sd.alias()));
-            byAlias.put(sd.alias(), path);
-        }
-        query.multiselect(selections);
-
-        // Apply where
-        Predicate predicate = buildPredicate(root, query, cb, joinByPath, joinByType, crossRootByType);
-        if (predicate != null) {
-            query.where(predicate);
-        }
-
-        // Apply distinct
-        if (distinct) {
-            query.distinct(true);
-        }
-
-        // Apply orderBy
-        applyOrderBy(root, query, cb, joinByPath, joinByType, crossRootByType, byAlias);
-
         // Apply paging orderBy if not already ordered
         if (orders.isEmpty() && pageable.getSort().isSorted()) {
+            CriteriaBuilder cb = em.getCriteriaBuilder();
             List<Order> jpaOrders = new ArrayList<>();
             pageable.getSort().forEach(order -> {
-                Path<?> path = root.get(order.getProperty());
+                Path<?> path = selected.root().get(order.getProperty());
                 jpaOrders.add(order.isAscending() ? cb.asc(path) : cb.desc(path));
             });
-            query.orderBy(jpaOrders);
+            selected.query().orderBy(jpaOrders);
         }
 
         // Execute with paging
-        TypedQuery<Tuple> typedQuery = em.createQuery(query);
+        TypedQuery<Tuple> typedQuery = em.createQuery(selected.query());
         typedQuery.setFirstResult((int) pageable.getOffset());
         typedQuery.setMaxResults(pageable.getPageSize());
 
-        List<Tuple> tuples = typedQuery.getResultList();
-
-        // Convert to Map then DTO
-        List<Map<String, Object>> maps = new ArrayList<>();
-        for (Tuple tuple : tuples) {
-            Map<String, Object> map = new LinkedHashMap<>();
-            for (SelectDef sd : selectDefs) {
-                map.put(sd.alias(), tuple.get(sd.alias()));
-            }
-            maps.add(map);
-        }
-
+        List<Map<String, Object>> maps = maps(typedQuery.getResultList(), selected.byAlias());
         List<D> content = Mapper.of(maps, dtoClass).toList();
         return new PageImpl<>(content, pageable, total);
     }
 
     // ===== count =====
     /**
-     * Executes a COUNT query using the current conditions and joins.
+     * Executes a COUNT query using the current conditions and joins. With distinct() it counts what the spec answers:
+     * the distinct rows of the selected columns, or the distinct entities where nothing is selected.
      *
      * @param em the EntityManager to use for query execution
      * @return the number of matching rows
@@ -1137,6 +1121,11 @@ public class JoinSpec<T> implements Specification<T> {
      */
     public long count(EntityManager em) {
         refuseGrouped("count(em) counts");
+        if (distinct && !(selectDefs.isEmpty() && scalarSubQueries.isEmpty())) {
+            // SELECT COUNT(*) FROM (the distinct rows): COUNT(DISTINCT column) takes one column and no NULL.
+            return em.createQuery(((JpaCriteriaQuery<Tuple>) select(em).query()).createCountQuery())
+                    .getSingleResult();
+        }
 
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<Long> query = cb.createQuery(Long.class);
@@ -1332,6 +1321,17 @@ public class JoinSpec<T> implements Specification<T> {
         }
 
         return existsDef.negated() ? cb.not(cb.exists(subquery)) : cb.exists(subquery);
+    }
+
+    /** What the aggregate of a subquery answers: a column the count of a distinct query has to know the type of. */
+    private static Class<?> aggregated(SubQuery<?> sq) {
+        if (sq.getAggregateType() == SubQuery.AggregateType.COUNT) return Long.class;
+        if (sq.getAggregateType() == SubQuery.AggregateType.AVG) return Double.class;
+        Class<?> column =
+                ClassUtils.resolvePrimitiveIfNecessary(sq.getSelectField().getType());
+        if (sq.getAggregateType() != SubQuery.AggregateType.SUM) return column;
+        if (column == Integer.class || column == Short.class || column == Byte.class) return Long.class;
+        return column == Float.class ? Double.class : column;
     }
 
     private Expression<?> buildAggregateExpression(SubQuery<?> sq, Root<?> subRoot, CriteriaBuilder cb) {

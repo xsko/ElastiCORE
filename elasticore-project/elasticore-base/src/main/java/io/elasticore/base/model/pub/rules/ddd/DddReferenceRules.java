@@ -525,24 +525,36 @@ public class DddReferenceRules implements CodeRules, io.elasticore.base.model.pu
     /** The service checks before it derives values and before beforeSave: ahead of anything that reads them. */
     @Rule(value = "ddd-reference-exists-service", target = "service", order = 35)
     void requireReferencesBeforeSave(EntitySpec e) {
-        if (e.hasMeta("embeddable") || !e.references(e.getName())) return;
-        SourceCode c = ctx(e);
+        String check = check(ctx(e), e);
+        if (check != null) ctx(e).varLine("deriveBeforeSave", "%s", check);
+    }
+
+    /**
+     * After a command that takes the key of a reference (assign(agentId)): the row it names is there, as in a create.
+     * Null for any other command, which leaves the references as they were stored.
+     */
+    static String checkAfter(SourceCode c, EntitySpec e, EntitySpec.CommandSpec command) {
+        for (FieldSpec p : command.params()) {
+            for (FieldSpec f : e.rowFields()) {
+                boolean key = f.name().equals(p.name()) && f.dslValue("idof") != null;
+                if (key || p.name().equals(f.dslValue("joinkey"))) return check(c, e);
+            }
+        }
+        return null;
+    }
+
+    /** The check of what the entity refers to; null where it refers to nothing. */
+    private static String check(SourceCode c, EntitySpec e) {
+        if (e.hasMeta("embeddable") || !e.references(e.getName())) return null;
         String em = c.varValue("emRef");
         if (em == null || em.isEmpty()) em = "entityManager";
-        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e) && e.pkField() != null) {
-            c.varLine("deriveBeforeSave", "%s", storedReferences(c, e, em));
-            return;
-        }
-        if (e.checksHidden(e.getName())) {
-            c.varLine(
-                    "deriveBeforeSave",
-                    "%s",
-                    c.syntax().statement(String.format("entity.requireReferences(%s)", asked(em))));
-            return;
-        }
-        c.varLine("deriveBeforeSave", "%s", c.syntax() == Syntax.KOTLIN
+        if (io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.applies(e) && e.pkField() != null)
+            return storedReferences(c, e, em);
+        if (e.checksHidden(e.getName()))
+            return c.syntax().statement(String.format("entity.requireReferences(%s)", asked(em)));
+        return c.syntax() == Syntax.KOTLIN
                 ? String.format("entity.requireReferences { type, id -> %s.find(type, id) }", em)
-                : String.format("entity.requireReferences(%s::find);", em));
+                : String.format("entity.requireReferences(%s::find);", em);
     }
 
     /**

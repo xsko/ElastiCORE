@@ -100,6 +100,9 @@ public final class GraphQlSchemaWriter {
         final String name;
         final Kind kind;
         final Class<?> source;
+        /** Where the type was first met. */
+        String where;
+
         final Map<String, String> fields = new LinkedHashMap<>();
         final List<String> constants = new ArrayList<>();
 
@@ -161,6 +164,7 @@ public final class GraphQlSchemaWriter {
         sorted.sort(Comparator.comparing(Class::getName));
         for (Class<?> c : sorted) w.read(c);
         w.readSearches();
+        w.leaveOutTheEmpty();
         if (!w.problems.isEmpty()) throw new Problem(String.join("\n", w.problems));
         return w.render();
     }
@@ -373,11 +377,48 @@ public final class GraphQlSchemaWriter {
                     : included != null ? partOf(raw, property, t, included, input, at) : ref(t, input, at);
             if (ref != null) def.fields.put(property, ref);
         }
-        if (def.fields.isEmpty()) {
-            problems.add(where + ": " + raw.getName() + " has no property a GraphQL "
-                    + (input ? "input (a setter, or a field with a getter)" : "type (a getter)") + " can be made of");
-        }
         return name;
+    }
+
+    /**
+     * GraphQL has no type without a field. A property whose type has none - a value object all of whose parts are
+     * hidden from the answers, for which the JSON has {} - is left out, and said; and with it a type that had nothing
+     * else. An operation that takes or answers such a type is a finding.
+     */
+    private void leaveOutTheEmpty() {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (TypeDef holder : types.values()) {
+                if (holder.kind == Kind.PAGE) continue;
+                changed |= holder.fields.entrySet().removeIf(f -> {
+                    if (!empty(types.get(bare(f.getValue())))) return false;
+                    System.out.println("[elcoreGraphQl] " + holder.source.getSimpleName() + "." + f.getKey()
+                            + " is not in the GraphQL " + (holder.kind == Kind.INPUT ? "input" : "type")
+                            + " " + holder.name + ": no field of it is "
+                            + (holder.kind == Kind.INPUT ? "taken" : "answered"));
+                    return true;
+                });
+            }
+        }
+        Set<String> used = new LinkedHashSet<>();
+        for (Operation op : operations) {
+            for (String ref : op.args.values()) used.add(bare(ref));
+            used.add(bare(op.returns));
+        }
+        for (TypeDef page : types.values()) if (page.kind == Kind.PAGE) used.add(bare(page.fields.get("content")));
+        for (TypeDef def : new ArrayList<>(types.values())) {
+            if (!empty(def)) continue;
+            types.remove(def.name);
+            if (!used.contains(def.name)) continue;
+            problems.add(def.where + ": " + def.source.getName() + " has no property a GraphQL "
+                    + (def.kind == Kind.INPUT ? "input (a setter, or a field with a getter)" : "type (a getter)")
+                    + " can be made of");
+        }
+    }
+
+    private static boolean empty(TypeDef def) {
+        return def != null && (def.kind == Kind.OBJECT || def.kind == Kind.INPUT) && def.fields.isEmpty();
     }
 
     /**
@@ -436,6 +477,7 @@ public final class GraphQlSchemaWriter {
         TypeDef def = types.get(name);
         if (def == null) {
             def = new TypeDef(name, kind, source);
+            def.where = where;
             types.put(name, def);
             return def;
         }

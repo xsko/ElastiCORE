@@ -156,7 +156,8 @@ public final class UnresolvedNames {
             for (String word : new String[] {"fk", "foreignkey"}) {
                 String to = f.getAnnotationValue(word);
                 if (to == null || to.indexOf(':') >= 0) continue;
-                String[] parts = to.trim().split("\\.", -1);
+                // @fk(Board.tenantId, boardFk): the second is the name of a key of several fields.
+                String[] parts = to.split(",", 2)[0].trim().split("\\.", -1);
                 String quoted = at + "@" + word + "(" + to.trim() + ")";
                 Entity other = entity(domain, parts[0]);
                 if (other == null) entityNamed(domain, quoted, parts[0], "");

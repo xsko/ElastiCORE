@@ -25,6 +25,8 @@ public class DeleteSpec<T> {
 
     private final Class<T> entityClass;
     private final List<Specification<T>> conditions = new ArrayList<>();
+    /** Whether whereAll() allowed the whole table. */
+    private boolean everyRow;
 
     /**
      * Constructs a DeleteSpec for the given entity class.
@@ -58,7 +60,7 @@ public class DeleteSpec<T> {
      * @return this DeleteSpec for chaining
      */
     public DeleteSpec<T> whereAll() {
-        conditions.add((root, query, cb) -> cb.conjunction());
+        everyRow = true;
         return this;
     }
 
@@ -69,27 +71,19 @@ public class DeleteSpec<T> {
      *
      * @param em the EntityManager
      * @return number of rows deleted
-     * @throws IllegalArgumentException if no WHERE conditions defined
+     * @throws IllegalArgumentException if no WHERE conditions defined, or every one of them was left out
      */
     public int execute(EntityManager em) {
-        if (conditions.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Delete condition is missing. Full table delete is not allowed. " +
-                            "Use whereAll() explicitly to delete all rows.");
-        }
-
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaDelete<T> delete = cb.createCriteriaDelete(entityClass);
         Root<T> root = delete.from(entityClass);
 
-        Predicate combined = cb.conjunction();
-        for (Specification<T> spec : conditions) {
-            Predicate p = spec.toPredicate(root, cb.createQuery(entityClass), cb);
-            if (p != null) {
-                combined = cb.and(combined, p);
-            }
+        Predicate where = WholeTable.where(conditions, root, cb.createQuery(entityClass), cb);
+        if (where == null && !everyRow) {
+            throw new IllegalArgumentException("Delete condition is missing. Full table delete is not allowed. "
+                    + "Use whereAll() explicitly to delete all rows.");
         }
-        delete.where(combined);
+        delete.where(where == null ? cb.conjunction() : where);
 
         return em.createQuery(delete).executeUpdate();
     }

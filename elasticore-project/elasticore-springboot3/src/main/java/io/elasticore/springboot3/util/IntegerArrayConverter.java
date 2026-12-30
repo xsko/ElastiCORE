@@ -17,7 +17,8 @@ public class IntegerArrayConverter implements AttributeConverter<Integer[], Stri
      * Converts an {@code Integer[]} to a single {@code String} for database storage.
      *
      * @param attribute the array to convert
-     * @return a {@code String} with array elements joined by {@code |}, or {@code null} if the attribute is {@code null}
+     * @return a {@code String} with array elements joined by {@code |}, an empty one for an empty array, or
+     *     {@code null} if the attribute is {@code null}
      */
     @Override
     public String convertToDatabaseColumn(Integer[] attribute) {
@@ -27,22 +28,31 @@ public class IntegerArrayConverter implements AttributeConverter<Integer[], Stri
         return Arrays.stream(attribute)
                 .map(String::valueOf)
                 .reduce((a, b) -> a + "|" + b)
-                .orElse(null);
+                .orElse("");
     }
 
     /**
      * Converts a {@code String} from the database back to an {@code Integer[]} array.
      *
      * @param dbData the database value
-     * @return an {@code Integer[]} split by {@code |}, or {@code null} if the database value is {@code null}
+     * @return an {@code Integer[]} split by {@code |}, a null element for one stored as {@code null}; an empty array for
+     *     an empty text, or {@code null} if the database value is {@code null}
      */
     @Override
     public Integer[] convertToEntityAttribute(String dbData) {
-        if (dbData == null || dbData.isEmpty()) {
+        if (dbData == null) {
             return null;
         }
-        return Arrays.stream(dbData.split("\\|"))
-                .map(Integer::valueOf)
+        if (dbData.isEmpty()) {
+            return new Integer[0];
+        }
+        return Arrays.stream(dbData.split("\\|", -1))
+                .map(IntegerArrayConverter::number)
                 .toArray(Integer[]::new);
+    }
+
+    /** [1, null] is stored as 1|null: a row that holds it can be read. */
+    private static Integer number(String element) {
+        return element.isBlank() || "null".equals(element) ? null : Integer.valueOf(element);
     }
 }

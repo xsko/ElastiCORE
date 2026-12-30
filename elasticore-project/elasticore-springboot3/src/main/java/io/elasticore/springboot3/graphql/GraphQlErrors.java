@@ -4,15 +4,17 @@ import graphql.ErrorClassification;
 import graphql.GraphQLError;
 import graphql.GraphqlErrorBuilder;
 import graphql.schema.DataFetchingEnvironment;
+import io.elasticore.springboot3.validation.ErrorMessages;
 import io.elasticore.springboot3.validation.InvariantViolationException;
+import org.springframework.context.MessageSource;
 import org.springframework.graphql.execution.DataFetcherExceptionResolverAdapter;
 import org.springframework.graphql.execution.ErrorType;
 
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * What a GraphQL operation answers when the service refuses it - the same
@@ -20,23 +22,29 @@ import java.util.Map;
  * with that status and the refusal's code in its extensions:
  *
  * <pre>
- *   NotFoundException, EntityNotFoundException       NOT_FOUND     404
- *   ForbiddenException                               FORBIDDEN     403
- *   NotSignedInException                             UNAUTHORIZED  401
- *   BadRequestException, ConstraintViolationException BAD_REQUEST  400
- *   ConflictException, DuplicateKeyException,
- *   OptimisticLockingFailureException,
- *   DataIntegrityViolationException                  CONFLICT      409
- *   InvariantViolationException  state.*             CONFLICT      409
- *                                reference.*         NOT_FOUND     404
- *                                any other           UNPROCESSABLE 422
- *   PortCallException                                BAD_GATEWAY   502
+ *   NotFoundException, EntityNotFoundException   NOT_FOUND     404  not-found
+ *   ForbiddenException                           FORBIDDEN     403  forbidden
+ *   NotSignedInException                         UNAUTHORIZED  401  not-signed-in
+ *   BadRequestException                          BAD_REQUEST   400  bad-request
+ *   ConstraintViolationException                 BAD_REQUEST   400  invalid
+ *   PropertyReferenceException                   BAD_REQUEST   400  no-such-property
+ *   ConflictException                            CONFLICT      409  conflict
+ *   DuplicateKeyException of the service         CONFLICT      409  already-exists
+ *   InvariantViolationException  state.*         CONFLICT      409  state
+ *                                reference.*     NOT_FOUND     404  not-found
+ *                                any other       UNPROCESSABLE 422  refused
+ *   PortCallException                            BAD_GATEWAY   502  upstream
+ *   the store's: required, check                 BAD_REQUEST   400
+ *                unique, referenced, conflict,
+ *                stale                           CONFLICT      409
  * </pre>
  *
+ * A refusal thrown with a code of its own has that one, and is said in the
+ * request's language by it ({@link ErrorMessages}).
+ *
  * A refusal of the store - a unique value taken, a row still referenced, a stale
- * version - says its kind (code unique, referenced, required, check, conflict or
- * stale, as the REST errors read it) and never the driver's text, which names the
- * SQL, the index and the value. The status stays 409.
+ * version - says its kind and never the driver's text, which names the SQL, the
+ * index and the value.
  *
  * Anything else is left to the next resolver, and in the end to Spring for
  * GraphQL's own INTERNAL_ERROR, which does not show the exception's message.
@@ -53,18 +61,40 @@ public class GraphQlErrors extends DataFetcherExceptionResolverAdapter {
         BAD_GATEWAY
     }
 
+    private final ErrorMessages messages;
+
+    public GraphQlErrors() {
+        this(null);
+    }
+
+    /** @param application the application's MessageSource, or null */
+    public GraphQlErrors(MessageSource application) {
+        this.messages = ErrorMessages.ofDomains(application);
+        // The request's language is kept with the thread it came in on.
+        setThreadLocalContextAware(true);
+    }
+
     @Override
     protected GraphQLError resolveToSingleError(Throwable ex, DataFetchingEnvironment env) {
-        Refusal r = refusalOf(ex);
+        String store = storeRefusalOf(ex);
+        Refusal r = store != null ? storeRefusal(store) : refusalOf(ex);
         if (r == null) return null;
         Map<String, Object> extensions = new LinkedHashMap<>();
-        String store = storeRefusalOf(ex);
-        String code = store != null ? store : codeOf(ex);
-        if (code != null) extensions.put("code", code);
+        String own = store != null ? null : codeOf(ex);
+        extensions.put("code", own != null ? own : r.code);
         extensions.put("status", r.status);
         List<Map<String, Object>> violations = violationsOf(ex);
         if (!violations.isEmpty()) extensions.put("errors", violations);
-        String message = store != null ? STORE_SAYS.get(store) : ex.getMessage();
+        String message;
+        if (store != null) {
+            message = messages.text("error." + store, STORE_SAYS.get(store));
+        } else if (!violations.isEmpty()) {
+            message = violations.stream()
+                    .map(v -> v.get("field") + ": " + v.get("message"))
+                    .collect(Collectors.joining("; "));
+        } else {
+            message = messages.text(own, saidBy(ex), argsOf(ex));
+        }
         return GraphqlErrorBuilder.newError(env)
                 .errorType(r.classification)
                 .message(message != null ? message : r.classification.toString())
@@ -135,42 +165,45 @@ public class GraphQlErrors extends DataFetcherExceptionResolverAdapter {
                         .find();
     }
 
-    private static final class Refusal {
-        final ErrorClassification classification;
-        final int status;
+    /** What a refusal is answered with; the code where the exception carries none of its own. */
+    private record Refusal(ErrorClassification classification, int status, String code) {}
 
-        Refusal(ErrorClassification classification, int status) {
-            this.classification = classification;
-            this.status = status;
-        }
+    /** A value missing or outside what the column allows is the request's fault; the rest conflicts with what is stored. */
+    private static Refusal storeRefusal(String kind) {
+        return "required".equals(kind) || "check".equals(kind)
+                ? new Refusal(ErrorType.BAD_REQUEST, 400, kind)
+                : new Refusal(Classification.CONFLICT, 409, kind);
     }
 
     /** The refusal an exception is, or null for one the generated services do not raise. */
     private static Refusal refusalOf(Throwable ex) {
         if (ex instanceof InvariantViolationException invariant) {
             String code = invariant.getCode();
-            if (code != null && code.startsWith("state.")) return new Refusal(Classification.CONFLICT, 409);
-            if (code != null && code.startsWith("reference.")) return new Refusal(ErrorType.NOT_FOUND, 404);
-            return new Refusal(Classification.UNPROCESSABLE, 422);
+            if (code != null && code.startsWith("state.")) return new Refusal(Classification.CONFLICT, 409, "state");
+            if (code != null && code.startsWith("reference."))
+                return new Refusal(ErrorType.NOT_FOUND, 404, "not-found");
+            return new Refusal(Classification.UNPROCESSABLE, 422, "refused");
         }
-        if (is(ex, "jakarta.persistence.EntityNotFoundException")) return new Refusal(ErrorType.NOT_FOUND, 404);
+        if (is(ex, "jakarta.persistence.EntityNotFoundException"))
+            return new Refusal(ErrorType.NOT_FOUND, 404, "not-found");
         if (is(ex, "io.elasticore.springboot3.security.ForbiddenException"))
-            return new Refusal(ErrorType.FORBIDDEN, 403);
-        if (is(ex, "io.elasticore.springboot3.security.NotSignedInException")) {
-            return new Refusal(ErrorType.UNAUTHORIZED, 401);
-        }
-        if (is(ex, "io.elasticore.springboot3.validation.BadRequestException")
-                || is(ex, "jakarta.validation.ConstraintViolationException")) {
-            return new Refusal(ErrorType.BAD_REQUEST, 400);
-        }
-        if (is(ex, "io.elasticore.springboot3.validation.ConflictException")
-                || is(ex, "org.springframework.dao.DuplicateKeyException")
-                || is(ex, "org.springframework.dao.OptimisticLockingFailureException")
-                || is(ex, "org.springframework.dao.DataIntegrityViolationException")) {
-            return new Refusal(Classification.CONFLICT, 409);
-        }
+            return new Refusal(ErrorType.FORBIDDEN, 403, "forbidden");
+        if (is(ex, "io.elasticore.springboot3.security.NotSignedInException"))
+            return new Refusal(ErrorType.UNAUTHORIZED, 401, "not-signed-in");
+        if (is(ex, "io.elasticore.springboot3.validation.BadRequestException"))
+            return new Refusal(ErrorType.BAD_REQUEST, 400, "bad-request");
+        if (is(ex, "jakarta.validation.ConstraintViolationException"))
+            return new Refusal(ErrorType.BAD_REQUEST, 400, "invalid");
+        // A sort on a property the entity does not have: Spring Data 3's, and 4's.
+        if (is(ex, "org.springframework.data.mapping.PropertyReferenceException")
+                || is(ex, "org.springframework.data.core.PropertyReferenceException"))
+            return new Refusal(ErrorType.BAD_REQUEST, 400, "no-such-property");
+        if (is(ex, "io.elasticore.springboot3.validation.ConflictException"))
+            return new Refusal(Classification.CONFLICT, 409, "conflict");
+        if (is(ex, "org.springframework.dao.DuplicateKeyException"))
+            return new Refusal(Classification.CONFLICT, 409, "already-exists");
         if (is(ex, "io.elasticore.springboot3.http.PortCallException"))
-            return new Refusal(Classification.BAD_GATEWAY, 502);
+            return new Refusal(Classification.BAD_GATEWAY, 502, "upstream");
         return null;
     }
 
@@ -183,35 +216,45 @@ public class GraphQlErrors extends DataFetcherExceptionResolverAdapter {
 
     /** The code a refusal of this library carries (getCode()), or null. */
     private static String codeOf(Throwable ex) {
+        Object code = asked(ex, "getCode");
+        return code == null ? null : code.toString();
+    }
+
+    /** The values its message is about (getArgs()). */
+    private static Object[] argsOf(Throwable ex) {
+        return asked(ex, "getArgs") instanceof Object[] args ? args : new Object[0];
+    }
+
+    /** What the refusal says: a PortCallException its reason, whose message puts the status before it. */
+    private static String saidBy(Throwable ex) {
+        if (!is(ex, "io.elasticore.springboot3.http.PortCallException")) return ex.getMessage();
+        Object reason = asked(ex, "getReason");
+        return reason == null ? null : reason.toString();
+    }
+
+    private static Object asked(Throwable ex, String getter) {
         try {
-            Method m = ex.getClass().getMethod("getCode");
-            Object code = m.invoke(ex);
-            return code == null ? null : code.toString();
+            return ex.getClass().getMethod(getter).invoke(ex);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return null;
         }
     }
 
-    /** Each broken constraint of a ConstraintViolationException: the property and its message. */
-    private static List<Map<String, Object>> violationsOf(Throwable ex) {
-        List<Map<String, Object>> out = new ArrayList<>();
-        if (!is(ex, "jakarta.validation.ConstraintViolationException")) return out;
-        try {
-            Object set = ex.getClass().getMethod("getConstraintViolations").invoke(ex);
-            if (!(set instanceof Iterable)) return out;
-            for (Object v : (Iterable<?>) set) {
-                Map<String, Object> one = new LinkedHashMap<>();
-                one.put(
-                        "field",
-                        String.valueOf(v.getClass().getMethod("getPropertyPath").invoke(v)));
-                one.put(
-                        "message",
-                        String.valueOf(v.getClass().getMethod("getMessage").invoke(v)));
-                out.add(one);
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // The message alone says it.
+    /** Each broken constraint of a ConstraintViolationException, as the REST API's fieldErrors say it. */
+    private List<Map<String, Object>> violationsOf(Throwable ex) {
+        if (!is(ex, "jakarta.validation.ConstraintViolationException")) return List.of();
+        return Violations.of(ex, messages);
+    }
+
+    /** What names a jakarta.validation type: loaded where one was thrown. */
+    private static final class Violations {
+
+        static List<Map<String, Object>> of(Throwable ex, ErrorMessages messages) {
+            List<Map<String, Object>> out = new ArrayList<>();
+            var broken = ((jakarta.validation.ConstraintViolationException) ex).getConstraintViolations();
+            if (broken == null) return out;
+            for (jakarta.validation.ConstraintViolation<?> v : broken) out.add(messages.fieldError(v));
+            return out;
         }
-        return out;
     }
 }

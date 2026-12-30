@@ -73,9 +73,6 @@ public final class SchemaInfo {
     /** The name the generated service's setter gives the bean it takes: setCurrentUser(CurrentUser currentUser). */
     private static final String BEAN = "currentUser";
 
-    /** The domains' labels, as an export reads them. */
-    private static final Map<String, ErrorMessages> LABELS = new ConcurrentHashMap<String, ErrorMessages>();
-
     /** The answer of GET /schema/info for an entity of a domain, as the generated controller returns it. */
     public static ResponseEntity<Map<String, Object>> answer(String domain, String entity) {
         return ResponseEntity.ok()
@@ -125,8 +122,7 @@ public final class SchemaInfo {
 
     /** A domain's labels: its label bundle beside its message bundle. */
     private static ErrorMessages labels(String domain) {
-        return LABELS.computeIfAbsent(
-                domain, d -> new ErrorMessages(null, "i18n/" + d + "-messages", "i18n/" + d + "-labels"));
+        return ErrorMessages.ofDomain(domain);
     }
 
     /** The resource the generator writes for a domain. */

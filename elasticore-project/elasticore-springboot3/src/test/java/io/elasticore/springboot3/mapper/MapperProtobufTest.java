@@ -14,9 +14,10 @@ import com.google.protobuf.Timestamp;
 import com.google.protobuf.UInt64Value;
 import com.google.protobuf.Value;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -37,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * through the message's newBuilder() and build(). Protobuf's own messages stand in for generated
  * ones: DescriptorProtos (proto2), and Field (proto3, whose enum has UNRECOGNIZED).
  */
+@ExtendWith(OutputCaptureExtension.class)
 public class MapperProtobufTest {
 
     /** An enumeration with a code, as @json(code) writes one: protobuf's names, codes that are none of them. */
@@ -491,18 +493,6 @@ public class MapperProtobufTest {
         }
     }
 
-    private static String standardErrorOf(Runnable run) {
-        PrintStream standardError = System.err;
-        ByteArrayOutputStream written = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(written, true));
-        try {
-            run.run();
-        } finally {
-            System.setErr(standardError);
-        }
-        return written.toString();
-    }
-
     private static FieldDto field(String name, int number, LabelDto label) {
         FieldDto field = new FieldDto();
         field.setName(name);
@@ -829,15 +819,15 @@ public class MapperProtobufTest {
     }
 
     @Test
-    public void aJdkValueInARepeatedMessageLeavesItEmptyWithTheWarning() {
+    public void aJdkValueInARepeatedMessageLeavesItEmptyWithTheWarning(CapturedOutput output) {
         ValuesDto dto = new ValuesDto();
         dto.setValues(Arrays.asList("a", "b"));
         ListValue.Builder builder = ListValue.newBuilder();
 
-        String warnings = standardErrorOf(() -> Mapper.of(dto, builder).execute());
+        Mapper.of(dto, builder).execute();
 
         assertEquals(0, builder.getValuesCount());
-        assertTrue(warnings.contains("Warning: Failed to copy field values -> values"), warnings);
+        assertTrue(output.getAll().contains("Failed to copy field values -> values"), output.getAll());
     }
 
     @Test

@@ -32,7 +32,7 @@ unitCost:  money(10.2)!  @min(0.01, 'price must be positive')  @terms(price, 가
 
 Written by hand that is one fact in four places, and forgetting one still compiles. Business rules keep the same
 shapes — a lifecycle step is `ship: PLACED -> SHIPPED`, a business measure is
-`revenue: sum(PurchaseOrder.total) where status != CANCELLED`, another context's event is `shop:OrderPlaced` — so
+`revenue: sum(PurchaseOrder.total) where status != CANCELLED` — so
 there is no new grammar per feature. The [DSL guide](../elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-dsl-guide.md)
 opens with these rules.
 
@@ -41,7 +41,7 @@ opens with these rules.
 Compared with JHipster, Context Mapper, Sculptor, Spring Modulith, Amplication, Jmix, Wasp and Bootify
 ([details and sources](comparison.md), checked 2026-10):
 
-- **Business rules generate their enforcement** (3.0 rule bundles; lifecycles and invariants in the DDD and hexagonal
+- **Business rules generate their enforcement** (3.0 rule bundles; invariants in the DDD and hexagonal
   ones). Lifecycles, per-operation access, row ownership, invariants and derived values are lines in the model,
   enforced in regenerated code — a request that breaks one gets a defined HTTP answer. JDL stops at field
   validations; Context Mapper can model lifecycles, but only as documentation.
@@ -71,6 +71,7 @@ Generation is **a bundle of rulesets**. One setting changes how the same model i
 | Language | `language = 'kotlin'` | the same model as Kotlin entities, services, controllers |
 | Screen code | `./gradlew elcore3ts` | TypeScript DTOs, enum labels, a typed API client, validation functions |
 | Architecture | `architecture = 'ddd'` / `'hexagonal'` | aggregate boundaries, invariants, domain events, ports-and-adapters packages |
+| Storage | `mode: jpa` / `mybatis` / `mongo` in `env.yml` | JPA entities, MyBatis mappers with their XML, or MongoDB documents |
 | Spring Boot | the Boot plugin's version (automatic) | on Boot 4: Jackson 3 enums, Kotlin fitted to Spring Data 4, … |
 | Modules | `service: app-admin://com.acme.shop.service` in `env.yml` | only services and controllers go to another module |
 | Only some rules | `publisher: rules: [jpa-springboot-kt, ddd-aggregate, …]` in `env.yml` | pick and combine the rulesets you need |
@@ -288,7 +289,7 @@ The declarations also produce `blueprint/context-map.md`, a Mermaid context map.
   pull request. A project holding code 2.x generated that chose neither is stopped before anything is rewritten.
 - The v3 bundles — `jpa-springboot-v3` (layered Java, the default), DDD, hexagonal, Kotlin, TypeScript — change from 3.0.261119
   on only when a project asks for it (the DSL or a setting); each change is listed with its reason in the
-  [history](../elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md) (in Korean).
+  [history](../elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md).
 - **3.0 is supported for three years from 3.0.261119, until 2029-11-19**: bug and security fixes to the generator, the
   Gradle plugin and both runtime libraries, released from the `release/3.0` branch as `3.0.YYMMDD` versions. They are
   tested on a Spring Boot 4 version the Spring team still supports as open source at the time, and the Spring

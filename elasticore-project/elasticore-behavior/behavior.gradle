@@ -30,6 +30,8 @@ def models = [file("$shared/blueprint")]
 if (store != 'mybatis' || elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-one-row")
 // blueprint-joined-row/ is such a row joined on a field: a member of an aggregate, which is written with its root.
 if (store != 'mongo' && elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-joined-row")
+// blueprint-closed-relation/ is a relation of an aggregate that only its behaviour class changes.
+if (elasticore.architecture.get() != 'layered') models << file("$shared/blueprint-closed-relation")
 // blueprint-encrypt/ is the other: MongoDB keeps no column encrypted.
 if (store != 'mongo') models << file("$shared/blueprint-encrypt")
 // blueprint-nested-values/ is the third: MyBatis keeps no value object inside a value object, no row a value refers to

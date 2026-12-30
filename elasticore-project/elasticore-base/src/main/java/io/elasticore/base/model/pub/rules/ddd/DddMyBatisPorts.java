@@ -365,7 +365,7 @@ final class DddMyBatisPorts {
             b.add("        if (%s == null) Rows.set(%s, \"%s\", %s);", syntax.getter(var, pk.name()), var, pk.name(), genId);
         }
         FieldSpec version = MyBatisSql.version(e);
-        boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
+        boolean objectVersion = version != null;
         b.add("        life.beforeInsert();");
         if (!singles.isEmpty())
             b.add("        writeMemberReferences(%s%s);", var, givesAKey(e, singles) ? ", membersBefore" : "");
@@ -564,7 +564,7 @@ final class DddMyBatisPorts {
          .add("private boolean isNew(%s %s) {", root, var);
         if (objectVersion) {
             b.add("    return %s == null;", syntax.getter(var, version.name()));
-        } else if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) {
+        } else if (MyBatisSql.generatedKey(pk)) {
             b.add("    return %s == null;", syntax.getter(var, pk.name()));
         } else {
             b.add("    %s key = %s;", key, syntax.getter(var, pk.name()))
@@ -604,8 +604,8 @@ final class DddMyBatisPorts {
 
     static String isNewSays(EntitySpec e, FieldSpec version) {
         FieldSpec pk = e.pkField();
-        if (version != null && !version.hasDslAny("primitive", "prim")) return "no version yet";
-        if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) return "no key yet";
+        if (version != null) return "no version yet";
+        if (MyBatisSql.generatedKey(pk)) return "no key yet";
         return "no key yet, or one no row holds";
     }
 
@@ -621,7 +621,7 @@ final class DddMyBatisPorts {
 
     private static boolean primitive(FieldSpec version) {
         String t = RuleText.simpleName(version.typeName());
-        return version.hasDslAny("primitive", "prim") || "long".equals(t) || "int".equals(t) || "short".equals(t);
+        return "long".equals(t) || "int".equals(t) || "short".equals(t);
     }
 
     /** The version an UPDATE counted up, counted up in memory too, as JPA's merge hands it back. */
@@ -725,7 +725,7 @@ final class DddMyBatisPorts {
                 bumpVersion(b, syntax, "m", mVersion, "                ");
             }
             b.add("            } else {");
-            if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
+            if (MyBatisSql.generatedKey(mpk)) {
                 b.add("                Rows.set(m, \"%s\", null);", mpk.name());
             }
             String genId = MyBatisSql.genIdExpression(mpk);
@@ -820,7 +820,7 @@ final class DddMyBatisPorts {
                 bumpVersion(b, syntax, "m", mVersion, "                ");
             }
             b.add("            } else {");
-            if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
+            if (MyBatisSql.generatedKey(mpk)) {
                 b.add("                Rows.set(m, \"%s\", null);", mpk.name());
             }
             String genId = MyBatisSql.genIdExpression(mpk);

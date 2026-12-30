@@ -242,7 +242,7 @@ before the new code is written, and `elcoreValidate -Pstrict` fails on them.
 ### Layered states: commands and read-only fields
 
 **Who:** a layered entity (JPA, MyBatis or MongoDB; Java or Kotlin) with `states:` and a service (`@expose` or `@service`)
-(#320). 3.0 wrote its initial state only. **What you see:** for each move, the CoreService gets `ship(id)` - the row read
+(#320). 3.0 wrote nothing for it but a warning. **What you see:** for each move, the CoreService gets `ship(id)` - the row read
 (404), `@access` checked, the state checked (409 `state.<Entity>.<field>.ship`), the move, the `@stamp` times, an empty
 `onShip(entity)` your service may override, the save - and the API gets `POST /{id}/ship` (a GraphQL mutation where GraphQL
 is on, `canShip`/`ship` in the TypeScript client). `delete:` is checked before a delete (409 `state.<Entity>.<field>.delete`).
@@ -252,6 +252,14 @@ composite key.
 **What to do:** a client that changed the state with an update calls the command instead; a delete in a state `delete:`
 does not list is refused. **The 3.0 behaviour:** no setting - declaring `states:` is the opt-in; without `states:` the entity
 gets no initial state either.
+**A lifecycle you wrote by hand for 3.0** (`elcoreMigrationCheck` lists what it finds of the first, the third and the last):
+- a method `ship(String)` of your `XxxService`: the CoreService now has one of that name. With another return type or weaker access it
+  does not compile. With the same one it becomes the override, and the generated checks do not run. Remove it, or rename it;
+- a controller of your own that serves `POST .../{id}/ship`: Spring stops at the start with "Ambiguous mapping". Remove one of the two;
+- code that sets the state on a DTO and saves it (`dto.setStatus(SHIPPED); update(dto)`): the call returns and stores nothing. Call `ship(id)`;
+- `@stamp` that was only a warning and cannot be written (on a `string`, of the initial state, of a state that does not exist) stops the build;
+- rows stored without a state: every move and a delete of them is a 409, and no request can set the state. Repair them in the database:
+  `UPDATE orders SET status = 'PLACED' WHERE status IS NULL;`
 
 ### Nested rows for the holder's readers
 
@@ -317,8 +325,8 @@ the constant's name. **The 3.0 behaviour:** no setting.
 
 ### Words search under MyBatis and MongoDB
 
-**Who:** `mode: mybatis` or `mode: mongo` with `@search(words: ...)` on a search DTO field
-(`keyword: string(50) @search(words: name, description, category.name)`) (#410). **What you see:** 3.0 left the condition
+**Who:** `mode: mybatis` or `mode: mongo` with `@search(words:...)` on a search DTO field
+(`keyword: string(50) @search(words:name, description, category.name)`, no space after `words:`) (#410). **What you see:** 3.0 left the condition
 out with a warning, so the search box matched every row; 3.1 searches it as the JPA code does - every word in one of the
 paths, ignoring case (`LIKE` under MyBatis, a regex under MongoDB). A search that sends the property now narrows.
 A path the mode cannot reach (MyBatis: a relation of a joined row or of a collection's row; MongoDB: a path through a
@@ -422,8 +430,31 @@ deprecated and goes after 3.1; call `setBuyerId(buyer.getBuyerId())`. After `set
 member of the buyer too) stays an object, as with `@objectref`; so does one whose key a DTO of yours names (`buyerBuyerId: long
 @ref(buyer.buyerId)`), and that line goes on working. Take the line out to have `buyerId`.
 
+### From a 3.0 before 3.0.261220
+
+This chapter compares 3.1 with the last 3.0. Coming from 3.0.261207 or earlier, these change as well:
+
+- A `void` method of an HTTP port throws `HttpPortException` on every 4xx and 5xx. Where a `DELETE` answered 404 means "already gone", catch it and check `getStatusCode()`.
+- A port without an address fails with `shop.NoUrlPort.url is not set`; it called port 80 of its own host.
+- A form post sends the names, enumeration codes and numbers of the JSON, and a list as one field per element. To send another form, take a `MultiValueMap` in place of the DTO.
+- A domain with neither `namespace.control` nor `namespace.base` gets no REST controller. Set `namespace.control` to serve the API.
+- `BadRequestException` is a 400 where no handler takes it. It was a 500.
+- `Mapper.of` and `JoinSpec.findAll(em, dto)` give an enumeration of another class the constant of the same name, or null, and pass a list on item by item.
+- `elcoreValidate -Pstrict` fails on new warnings: a type read otherwise than it looks (`decimal(10, 2)`) and an `@invariant` that cannot be read.
+- `@search(isnull)` is deprecated. The build names the `@searchFlag` to write instead.
+- Before 3.0.261207: a `pageSize` above 1000 is a 400 (`@expose(maxPageSize=N)`, `config: maxPageSize`). Before 3.0.261124: so is a sort by a property the answer does not show.
+
 ### Smaller changes
 
+- **The dates of a form post**: a `datetime` a port sends as a form goes as the JSON writes it, `paidAt=2026-12-12 10:15:30`; 3.0 sent `2026-12-12T10:15:30.123`. A `date` with a `@format`
+  goes in that form, a `time` with its seconds. It changes with the runtime library alone. Where the receiver needs the old form, give the field a `@format`, or send a `MultiValueMap`.
+- A sort by an `@encrypt` field is a 400 (#545): the column holds no order a reader would know.
+- The search DTO of `dto @searchable(X)` and of a plain `entity @dto` is a view of X (#492): a sort outside X's sort list is a 400, X's `@sort` is the default order, and a search of an
+  encrypted field of X, or through one, stops the build.
+- The 2.x-compatible rule set (`publisher.rules: [jpa-springboot]`) writes no `to<X>DTOList` and `to<X>List` for an `@embeddable`. Code of yours that calls them maps the list itself.
+- Ossie export: an expression only one database reads (a sub-query in `@formula`) stands under `nonportable_dialects`, no longer under `dialects`.
+- A list of entities without `mappedBy`, whose entity points back (`articles: List<Article>`, with `board: Board` in Article), is read by that field, as 2.x read it, and the build says so.
+  3.0 and the 3.1.0 candidates before rc6 kept the pairs in a table of their own. If that table holds rows the column does not, copy them first, or keep it with `@jpa:JoinTable`.
 - **Rows with a rounded decimal code** (over JPA: an enumeration whose `@db` field is a `decimal`, and a code with more than two digits behind the point, `new java.math.BigDecimal("2.2525")`): the column was
   `DECIMAL(38,2)`, also for `code: decimal(9,4)`. A row was stored with `2.25`, and every read of it answered 500. The generated column has room for every code now; where the field says less, a warning names the type to
   write. Change the column in the database, or new rows are rounded too, and then the rows. On H2 and PostgreSQL: `ALTER TABLE item ALTER COLUMN rate SET DATA TYPE DECIMAL(9,4);` and
@@ -662,7 +693,8 @@ as they are.
 ```
 
 **The generated source code does not change** - only a few places where a 2.x defect was fixed differ, and the list is in
-`elasticore-history.md`. A project that generates with a hand-written `elcore` task or with `@ElastiCore`, as in 2.x, still calls the 2.x generator,
+`elasticore-history.md`. Since 3.1 two more differ: a search DTO no longer depends on the order of the entities (a `@searchable(entity=X)` DTO loses the fields of X it does not name; 2.2.261026 has this too),
+and an embedded value with `@dtype` is no longer read-only in the OpenAPI document. A project that generates with a hand-written `elcore` task or with `@ElastiCore`, as in 2.x, still calls the 2.x generator,
 so the new 3.0 features (DDD, hexagonal, Kotlin,
 TypeScript) are on only when you declare them.
 
@@ -866,6 +898,10 @@ show up at compile or test time. They are what actually came up when moving a pr
 | `@readonly`, `@noinput` values your code sets on a DTO before `save` / `update` | Copied DTO -> entity, and stored | Not copied: the server sets them, and a value put on the DTO is dropped without an error | Set it on the entity in the extension service's `beforeSave(entity, request)` (below). `elcoreMigrationCheck` lists the lines of yours that call such a setter on a DTO |
 | `@default` on a field of an entity's DTO | The DTO starts with it: `new OrderDTO().getQty()` is the default, and an update that leaves the field out sets the stored value back to it | The DTO starts empty: a create stores the default, an update keeps what is stored | Where your code reads the default from a new DTO, read it from the entity ("@default" in `elasticore-annotation-guide.md`) |
 | A `date` searched with both ends (`@search(between)`, and every `date` under `@expose`) | Answers the rows of the day after `To` as well | Answers the days `From` to `To` | If a caller sends an earlier `To` to make up for it, take that out |
+| The inverse side of a 1:1 relation (`customer: Customer @OneToOne` on both sides, or `@OneToOne(mappedBy=...)`) | Both sides have a column, and both are written | With `mappedBy` that side has no column: it is read through the other row | A pair stored through the inverse column alone is not found any more: copy it to the side that holds the key before the 3.0 code runs, and drop a `NOT NULL` on the old column. `elcoreMigrationCheck` lists the relations and the SQL |
+| `pageSize` of a search | No upper bound | Above 1000 a 400 | For a screen or an export that reads more: `@expose(maxPageSize=N)`, or `config: maxPageSize` |
+| A sort by any property | Sorts | A property the answer does not show is a 400 | Sort by one it shows |
+| Search by a `@writeonly`, `@nooutput` or `@password` field under `@expose` | A property of the search DTO | No such property: a request that sends it finds more rows, without an error | Take it out of the client. A condition you need is a field of a search DTO of your own, with `@search` |
 | CoreService `save(dto)` | If the key already exists, overwrites that row | Bean Validation first (`ConstraintViolationException`); if the key already exists, `DuplicateKeyException` | Change calls for existing rows to `update(dto)` |
 | CoreService `update(dto)` | No validation | Bean Validation first (by default only the values sent) - a validation error comes before a missing-key error | |
 | CoreService `delete(searchDTO)` | Deletes by condition in one statement (bulk DELETE) | Deletes the found rows one by one - entity listeners and cascade work | |

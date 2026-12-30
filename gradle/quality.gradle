@@ -406,7 +406,7 @@ mutatedModules.each { path ->
 // lines whose (file:line).hashCode() is 0 mod k, k = ceil(lines / mutationLines).
 // The same lines on every run of the same change, spread over every file - lines
 // next to each other differ by one in their hash, so k apart are taken, never a
-// whole file. CI's nightly run mutates every line merged that day.
+// whole file. CI's nightly run mutates every line merged that day, up to 4000.
 def mutationTargets = { ->
     def changed = changedLibraryLines(project)
     int all = changed.sum { it.lines.size() } ?: 0

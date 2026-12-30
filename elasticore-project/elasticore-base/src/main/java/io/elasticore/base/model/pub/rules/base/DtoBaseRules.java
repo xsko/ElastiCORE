@@ -688,10 +688,10 @@ public class DtoBaseRules implements CodeRules {
         java.util.Set<String> views = new java.util.LinkedHashSet<String>();
         if (viewValue.indexOf(',') >= 0) {
             for (String view : viewValue.split("\\s*,\\s*")) {
-                mapViewName(view.trim().toLowerCase(), views);
+                mapViewName(view.trim().toLowerCase(java.util.Locale.ROOT), views);
             }
         } else {
-            for (char ch : viewValue.trim().toLowerCase().toCharArray()) {
+            for (char ch : viewValue.trim().toLowerCase(java.util.Locale.ROOT).toCharArray()) {
                 switch (ch) {
                     case 'c': views.add("Views.Create"); break;
                     case 'r': views.add("Views.Read"); break;

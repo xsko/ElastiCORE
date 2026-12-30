@@ -30,6 +30,10 @@ public class ElastiCoreProcessor extends AbstractProcessor {
     @Override
     public synchronized void init(ProcessingEnvironment processingEnv) {
         super.init(processingEnv);
+        // A compiler daemon keeps this class from one build to the next, and with it the domains of another project and
+        // the errors of the build before: a field name that was corrected stopped every later one.
+        io.elasticore.base.model.core.BaseECoreModelContext.forgetDomains();
+        ConsoleLog.clear();
 
         // Print version banner
         ConsoleLog.printInfo(Version.getBanner());

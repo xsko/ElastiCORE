@@ -26,7 +26,8 @@ class JoinedRowTest extends Behavior {
         long id = post(VISITOR, "/shop/lodger", of("name", "a", "fob", of("label", "one")))
                 .is(200)
                 .id("lodgerId");
-        put(VISITOR, "/shop/lodger", of("lodgerId", id, "fob", of("label", "two"))).is(200);
+        put(VISITOR, "/shop/lodger", of("lodgerId", id, "fob", of("label", "two")))
+                .is(200);
         // No other test sends one, so the first key would be its.
         for (int key = 1; key < 5; key++) {
             assertThat(stored.row("fob", "fobId", key)).isNull();
@@ -47,8 +48,12 @@ class JoinedRowTest extends Behavior {
     @DisplayName("each row of an update by condition keeps its own value of a field that is not the caller's to set")
     void eachRowKeepsItsOwn() throws Exception {
         String name = "n" + System.nanoTime();
-        long first = post(VISITOR, "/shop/cubby", of("name", name, "note", "x")).is(200).id("cubbyId");
-        long second = post(VISITOR, "/shop/cubby", of("name", name, "note", "y")).is(200).id("cubbyId");
+        long first = post(VISITOR, "/shop/cubby", of("name", name, "note", "x"))
+                .is(200)
+                .id("cubbyId");
+        long second = post(VISITOR, "/shop/cubby", of("name", name, "note", "y"))
+                .is(200)
+                .id("cubbyId");
         stored.set("cubby", "cubbyId", first, "grade", "A");
         stored.set("cubby", "cubbyId", second, "grade", "B");
 

@@ -45,8 +45,9 @@ public final class PortAuth {
         return (request, body, execution) -> {
             requirePathValues(id, request);
             Map<String, String> header = new HashMap<String, String>();
-            String apiKey = env.getProperty(id + ".apiKey");
-            String authKey = env.getProperty(id + ".authKey", declaredKey == null ? "" : declaredKey);
+            String apiKey = PortSettings.get(env, id, "apiKey");
+            String authKey = PortSettings.get(env, id, "authKey");
+            if (authKey == null) authKey = declaredKey;
             if (apiKey != null && !apiKey.isEmpty()) {
                 header.put("Authorization", "Bearer " + apiKey);
             } else if (authKey != null && !authKey.isEmpty()) {

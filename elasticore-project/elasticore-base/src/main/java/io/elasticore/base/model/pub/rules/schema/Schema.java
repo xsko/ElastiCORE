@@ -411,6 +411,8 @@ public final class Schema {
                         cn.path("nativeKey").asBoolean(false),
                         cn.path("ascii").asBoolean(false),
                         cn.hasNonNull("comment") ? cn.get("comment").asText() : null));
+                // Kept only with ddl comments on: a column that has one says so of its table.
+                if (cn.hasNonNull("comment")) t.comments(true);
             }
             List<String> pk = new ArrayList<String>();
             for (JsonNode p : tn.path("primaryKey")) pk.add(p.asText());

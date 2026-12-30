@@ -34,8 +34,9 @@ repositories {
 
 dependencies {
     // Every version Spring Boot manages comes from its last 3.x release, as in
-    // elasticore-springboot4 from 4.x; the application's own Spring Boot version
-    // decides at run time. Versions pinned here went into the published POM -
+    // elasticore-springboot4 from 4.x. With the dependency-management plugin the
+    // application's own Spring Boot version decides at run time; with Gradle's
+    // platform(...) alone the higher of the two does. Versions pinned here went into the published POM -
     // Spring 6.1.2, Netty 4.1.94, Jackson 2.13 - security fixes and all missing.
     implementation platform('org.springframework.boot:spring-boot-dependencies:3.5.16')
     // 3.5.16 is the last 3.x on Maven Central, and the security fixes released since

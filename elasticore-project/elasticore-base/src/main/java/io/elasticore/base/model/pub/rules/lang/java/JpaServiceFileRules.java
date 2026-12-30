@@ -1,5 +1,6 @@
 package io.elasticore.base.model.pub.rules.lang.java;
 
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.CodeRules;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.FieldSpec;
@@ -82,11 +83,26 @@ public class JpaServiceFileRules implements CodeRules {
             names.append(f.name());
         }
         c.varLine("joinFetchMethod", "")
-         .varLine("joinFetchMethod", "/**")
-         .varLine("joinFetchMethod", " * Fetches %s with each %s in one query, rather than a query per row;",
-                 names, e.getName())
-         .varLine("joinFetchMethod", " * not for the count query a page also runs.")
-         .varLine("joinFetchMethod", " */");
+                .varLine("joinFetchMethod", "/**")
+                .varLine(
+                        "joinFetchMethod",
+                        " * Fetches %s with each %s in one query, rather than a query per row;",
+                        names,
+                        e.getName())
+                .varLine("joinFetchMethod", " * not for the count query a page also runs.");
+        boolean distinct = comparable(e.getName(), 0);
+        for (FieldSpec f : fetched)
+            distinct &= comparable(
+                    f.raw() == null ? f.coreItemType() : f.raw().getTypeInfo().getCoreItemType(), 0);
+        if (!distinct) {
+            c.varLine(
+                            "joinFetchMethod",
+                            " * Without DISTINCT: not every database compares the long text, JSON or binary columns read here.")
+                    .varLine(
+                            "joinFetchMethod",
+                            " * A condition of your own on the rows of a list asks for them with exists, not with a join.");
+        }
+        c.varLine("joinFetchMethod", " */");
         if (kotlin) {
             c.varLine("joinFetchMethod", "protected fun withJoinFetches(): Specification<%s> = Specification { root, query, _ ->",
                     e.getName())
@@ -94,10 +110,10 @@ public class JpaServiceFileRules implements CodeRules {
             for (FieldSpec f : fetched) {
                 c.varLine("joinFetchMethod", "        root.fetch<%s, Any>(\"%s\", %s)", e.getName(), f.name(), joinType);
             }
-            c.varLine("joinFetchMethod", "        query.distinct(true)")
-             .varLine("joinFetchMethod", "    }")
-             .varLine("joinFetchMethod", "    null")
-             .varLine("joinFetchMethod", "}");
+            if (distinct) c.varLine("joinFetchMethod", "        query.distinct(true)");
+            c.varLine("joinFetchMethod", "    }")
+                    .varLine("joinFetchMethod", "    null")
+                    .varLine("joinFetchMethod", "}");
         } else {
             c.varLine("joinFetchMethod", "protected Specification<%s> withJoinFetches() {", e.getName())
              .varLine("joinFetchMethod", "    return (root, query, cb) -> {")
@@ -105,12 +121,48 @@ public class JpaServiceFileRules implements CodeRules {
             for (FieldSpec f : fetched) {
                 c.varLine("joinFetchMethod", "            root.fetch(\"%s\", %s);", f.name(), joinType);
             }
-            c.varLine("joinFetchMethod", "            query.distinct(true);")
-             .varLine("joinFetchMethod", "        }")
-             .varLine("joinFetchMethod", "        return null;")
-             .varLine("joinFetchMethod", "    };")
-             .varLine("joinFetchMethod", "}");
+            if (distinct) c.varLine("joinFetchMethod", "            query.distinct(true);");
+            c.varLine("joinFetchMethod", "        }")
+                    .varLine("joinFetchMethod", "        return null;")
+                    .varLine("joinFetchMethod", "    };")
+                    .varLine("joinFetchMethod", "}");
         }
+    }
+
+    /** Column types a database has no equality for, so that SELECT DISTINCT over them is refused: json, a CLOB, XML. */
+    private static final java.util.regex.Pattern NO_EQUALITY =
+            java.util.regex.Pattern.compile("(?i)json|xml|[bn]?clob|blob|(tiny|medium|long|n)?text|image|long( raw)?");
+
+    /**
+     * Whether every database can compare the rows of the type, as SELECT DISTINCT does. Oracle refuses a CLOB (ORA-00932),
+     * PostgreSQL a json, SQL Server a text. The query answers each row once without it: Hibernate gives a root whose list
+     * it fetched once.
+     */
+    private static boolean comparable(String type, int depth) {
+        io.elasticore.base.model.entity.Entity entity = type == null || depth > 4 ? null : entityOf(type);
+        if (entity == null) return true;
+        io.elasticore.base.model.core.ListMap<String, Field> fields = entity.getAllFieldListMap();
+        if (fields == null) return true;
+        for (Field f : fields.getList()) {
+            if (f.hasAnnotation("transient") || f.hasAnnotation("formula")) continue;
+            if (f.hasAnnotation("text") || f.hasAnnotation("longtext") || f.hasAnnotation("lob")) return false;
+            String definition = f.getAnnotationValue("columndef");
+            if (definition != null
+                    && NO_EQUALITY
+                            .matcher(definition.replaceAll("[\"']|\\(.*", "").trim())
+                            .matches()) return false;
+            io.elasticore.base.model.entity.Entity value =
+                    entityOf(f.getTypeInfo().getCoreItemType());
+            if (value != null
+                    && value.getMetaInfo().hasMetaAnnotation("embeddable")
+                    && !comparable(f.getTypeInfo().getCoreItemType(), depth + 1)) return false;
+        }
+        return true;
+    }
+
+    private static io.elasticore.base.model.entity.Entity entityOf(String type) {
+        io.elasticore.base.ECoreModelContext context = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        return context == null ? null : context.findModelComponent(type, io.elasticore.base.model.entity.Entity.class);
     }
 
     @Rule(value = "v3-service-vars", target = "service", order = 10)
@@ -333,17 +385,17 @@ public class JpaServiceFileRules implements CodeRules {
     }
 
     /**
-     * Whether a field is declared as a primitive - lowercase in Java, or
-     * marked @primitive, which is how a Kotlin model asks for a non-null one.
+     * Whether the entity's field is a primitive. The mark @primitive does not make it one: it is of the DTO, whose
+     * key and version are 0 where the request has none, and that 0 is not the row's.
      */
     private static boolean primitive(FieldSpec f) {
-        if (f.hasDslAny("primitive", "prim")) return true;
         String type = f.typeName();
         return type != null && !type.isEmpty() && Character.isLowerCase(type.charAt(0));
     }
 
     private static boolean numeric(String typeName) {
-        String t = io.elasticore.base.model.pub.rules.base.RuleText.simpleName(typeName).toLowerCase();
+        String t = io.elasticore.base.model.pub.rules.base.RuleText.simpleName(typeName)
+                .toLowerCase(java.util.Locale.ROOT);
         return t.equals("long") || t.equals("integer") || t.equals("int") || t.equals("short");
     }
 
@@ -386,6 +438,7 @@ public class JpaServiceFileRules implements CodeRules {
         boolean kotlin = syntax == Syntax.KOTLIN;
 
         c.var("validateUpdate", io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull));
+        c.var("keyRequired", io.elasticore.base.model.pub.rules.base.JsonViews.keyRequired(c, e));
 
         FieldSpec version = null;
         for (FieldSpec f : e.allFields()) {
@@ -480,7 +533,12 @@ public class JpaServiceFileRules implements CodeRules {
                 // Kotlin has no primitive declaration to lean on: the DTO field
                 // is a Long or an Int, possibly nullable, so it keeps its null
                 // check and compares with a zero of its own type.
-                String zero = pk.typeName() != null && pk.typeName().toLowerCase().startsWith("long") ? "0L" : "0";
+                String zero = pk.typeName() != null
+                                && pk.typeName()
+                                        .toLowerCase(java.util.Locale.ROOT)
+                                        .startsWith("long")
+                        ? "0L"
+                        : "0";
                 present.append(read + " != null");
                 presentAny.append("(" + read + " != null && " + read + " != " + zero + ")");
             } else {

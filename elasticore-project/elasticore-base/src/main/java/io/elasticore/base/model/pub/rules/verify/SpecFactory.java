@@ -544,7 +544,7 @@ public final class SpecFactory {
         io.elasticore.base.model.core.Annotation a = f.getAnnotation(annotation);
         if (a == null || a.getProperties() == null) return null;
         String v = a.getProperties().getProperty(key);
-        return v != null ? v : a.getProperties().getProperty(key.toLowerCase());
+        return v != null ? v : a.getProperties().getProperty(key.toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -792,7 +792,16 @@ public final class SpecFactory {
         if (idx != null && idx.getSiblings() != null) {
             for (io.elasticore.base.model.core.Annotation one : idx.getSiblings()) {
                 java.util.Properties props = one.getProperties();
-                if (props == null) continue;
+                if (props == null || props.getProperty("columnList") == null) {
+                    io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                            "[%s] %s @index%s names no columnList, and no index is written - @Index(name=\"ix_%s\","
+                                    + " columnList=\"...\")",
+                            model.getInternalDomainName(),
+                            entity.getIdentity().getName(),
+                            one.getValue() == null ? "" : "(" + one.getValue() + ")",
+                            entity.getIdentity().getName().toLowerCase(java.util.Locale.ROOT)));
+                    continue;
+                }
                 spec.index(props.getProperty("name"),
                         props.getProperty("columnList"),
                         props.getProperty("unique"));
@@ -1747,6 +1756,11 @@ public final class SpecFactory {
                 io.elasticore.base.model.port.PortAnnotation.META_URL));
         spec.authKey(meta.getMetaAnnotationValue(
                 io.elasticore.base.model.port.PortAnnotation.META_AUTHORIZATION));
+        checkTimeout(
+                meta,
+                String.format(
+                        "[%s] %s",
+                        model.getInternalDomainName(), port.getIdentity().getName()));
         timeout(spec, meta, "connectTimeout", "timeout.connect");
         timeout(spec, meta, "readTimeout", "timeout.read");
         timeout(spec, meta, "writeTimeout", "timeout.write");
@@ -1785,7 +1799,14 @@ public final class SpecFactory {
                     op.param(declaration, f.getName(), bareParamType(declaration));
                 }
             }
-            endpoint(op, m.getMetaInfo());
+            endpoint(
+                    op,
+                    m.getMetaInfo(),
+                    String.format(
+                            "[%s] %s.%s",
+                            model.getInternalDomainName(),
+                            port.getIdentity().getName(),
+                            m.getIdentity().getName()));
             op.sql(m.getQuery());
         }
         spec.mode(String.valueOf(model.getConfig("mode", "jpa")));
@@ -2091,6 +2112,26 @@ public final class SpecFactory {
         return false;
     }
 
+    /** A timeout that is not written, for want of a name or of a number of ms: the call would wait as long as before. */
+    private static void checkTimeout(io.elasticore.base.model.MetaInfo meta, String where) {
+        io.elasticore.base.model.core.Annotation said = meta.getMetaAnnotation("timeout");
+        if (said == null) return;
+        String how = " - @timeout(connect=3000, read=15000), in ms";
+        if (said.getProperties() == null) {
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                    "%s: @timeout%s names none of connect, read, write, response, and sets none%s",
+                    where, said.getValue() == null ? "" : "(" + said.getValue() + ")", how));
+            return;
+        }
+        for (java.util.Map.Entry<Object, Object> each : said.getProperties().entrySet()) {
+            String value = String.valueOf(each.getValue()).trim();
+            if (value.matches("[+]?\\d{1,9}")) continue;
+            io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                    "%s: @timeout(%s=%s): %s is no number of ms, and is not set%s",
+                    where, each.getKey(), value, value, how));
+        }
+    }
+
     /** A declared timeout, ignored unless it reads as a non-negative count of ms. */
     private static void timeout(io.elasticore.base.model.pub.rules.PortSpec spec,
                                 io.elasticore.base.model.MetaInfo meta,
@@ -2110,8 +2151,10 @@ public final class SpecFactory {
      * The endpoint an HTTP operation reaches. An explicit @httpEndpoint names
      * all three; the per-method shorthands name a url and imply the verb.
      */
-    private static void endpoint(io.elasticore.base.model.pub.rules.PortSpec.Operation op,
-                                 io.elasticore.base.model.MetaInfo meta) {
+    private static void endpoint(
+            io.elasticore.base.model.pub.rules.PortSpec.Operation op,
+            io.elasticore.base.model.MetaInfo meta,
+            String where) {
         if (meta == null) return;
 
         String url = null;
@@ -2124,9 +2167,23 @@ public final class SpecFactory {
             try {
                 java.util.Properties props = declared.getProperties();
                 url = (String) props.get("url");
-                httpMethod = props.get("method").toString().toUpperCase(java.util.Locale.ROOT);
                 contentType = (String) props.get("contentType");
+                Object method = props.get("method");
+                if (method != null) httpMethod = method.toString().toUpperCase(java.util.Locale.ROOT);
             } catch (RuntimeException ignore) {
+            }
+            if (url != null && httpMethod == null) {
+                httpMethod = "GET";
+                for (String[] param : op.params()) {
+                    io.elasticore.base.model.entity.BaseFieldType type =
+                            io.elasticore.base.model.entity.BaseFieldType.findByName(
+                                    io.elasticore.base.model.pub.rules.PortSpec.Operation.typeOf(param));
+                    if (type == null || type == io.elasticore.base.model.entity.BaseFieldType.UNKNOWN)
+                        httpMethod = "POST";
+                }
+                io.elasticore.base.model.pub.rules.SourceCode.dslWarnOnce(String.format(
+                        "%s: @HttpEndpoint(url=\"%s\") names no method; %s is used - write method=\"%s\"",
+                        where, url, httpMethod, httpMethod));
             }
         }
         if (contentType == null) {
@@ -2841,7 +2898,7 @@ public final class SpecFactory {
                             + " aggregate - its root removes it, so a cascade cannot; say restrict or setNull");
                     continue;
                 }
-                if ("setNull".equals(mode) && f.hasAnnotation("notnull")) {
+                if ("setNull".equals(mode) && requiredField(f)) {
                     io.elasticore.base.model.pub.rules.ModelCheck.fail(at + ": the reference is required, so it"
                             + " cannot be set to null - say cascade or restrict, or make it optional");
                     continue;
@@ -2907,7 +2964,9 @@ public final class SpecFactory {
 
     private static boolean versioned(Entity entity) {
         for (Field g : fieldsOf(entity)) {
-            if (g.hasAnnotation("jpa:version") || g.hasAnnotation("version")) return true;
+            if (new io.elasticore.base.model.pub.rules.EntitySpec(g.getName())
+                    .specOf(g)
+                    .version()) return true;
         }
         return false;
     }

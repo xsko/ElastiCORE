@@ -10,9 +10,10 @@ import java.lang.reflect.Method;
  * This enables per-method customization of request/response handling.</p>
  *
  * <h3>Registration:</h3>
- * <p>Register as a Spring bean with ID: {@code {externalServiceId}.httpTransformFactory}</p>
+ * <p>Register as a Spring bean with ID: {@code {externalServiceId}.httpTransformerFactory}
+ * ({@code {externalServiceId}.httpTransformFactory}, the name given here before 3.1.0, is found too)</p>
  * <pre>{@code
- * @Bean("myApi.httpTransformFactory")
+ * @Bean("myApi.httpTransformerFactory")
  * public HttpTransformerFactory myApiTransformerFactory() {
  *     return (proxy, method, args, authProvider) -> {
  *         // Create and return appropriate HttpTransformer

@@ -138,8 +138,22 @@ public final class FieldCode {
      * is back because there is one.
      */
     public FieldCode accessor(String format, Object... args) {
-        accessorLines.add(String.format(format, args));
+        String line = String.format(format, args);
+        String visibility = setterVisibility(line);
+        // A property has one setter: of two rules that close it, the one that leaves it to a subclass holds.
+        for (int i = 0; visibility != null && i < accessorLines.size(); i++) {
+            if (setterVisibility(accessorLines.get(i)) == null) continue;
+            if (visibility.equals("protected")) accessorLines.set(i, line);
+            return this;
+        }
+        accessorLines.add(line);
         return this;
+    }
+
+    /** What stands before a "set" alone on its line; null for any other accessor. */
+    private static String setterVisibility(String line) {
+        String t = line.trim();
+        return t.endsWith(" set") ? t.substring(0, t.length() - " set".length()) : null;
     }
 
     /**

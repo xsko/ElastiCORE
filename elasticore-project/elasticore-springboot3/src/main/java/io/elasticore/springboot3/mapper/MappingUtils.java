@@ -1,6 +1,11 @@
 package io.elasticore.springboot3.mapper;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.lang.reflect.*;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -10,6 +15,8 @@ import java.util.stream.Collectors;
  * and gRPC Count/Get pattern recognition without protobuf dependencies.
  */
 class MappingUtils {
+
+    private static final Logger logger = LoggerFactory.getLogger(MappingUtils.class);
 
     /**
      * Converts a list of source objects to a list of target objects.
@@ -175,7 +182,12 @@ class MappingUtils {
                 for (Method method : clazz.getMethods()) {
                     String name = method.getName();
                     String fieldName = null;
-                    if (method.getParameterCount() == 0 && name.startsWith("get") && "get".equalsIgnoreCase(methodType)) {
+                    if (method.getDeclaringClass() == Object.class) {
+                        // getClass() reads no field
+                        continue;
+                    } else if (method.getParameterCount() == 0
+                            && name.startsWith("get")
+                            && "get".equalsIgnoreCase(methodType)) {
                         fieldName = decapitalize(name.substring(3));
                         //result.put(fieldName, method);
                     } else if (method.getParameterCount() == 1 && name.startsWith("set") && "set".equalsIgnoreCase(methodType)) {
@@ -316,7 +328,7 @@ class MappingUtils {
             return result;
 
         } catch (Exception e) {
-            System.err.println("Failed to extract gRPC style list for field: " + fieldName + ", error: " + e.getMessage());
+            logger.warn("Failed to extract gRPC style list for field: {}, error: {}", fieldName, e.getMessage());
             return null;
         }
     }
@@ -585,6 +597,13 @@ class MappingUtils {
                         continue;
                     }
 
+                    // A set for a list, and a list for a set
+                    if (fieldType == List.class && value instanceof Collection && !(value instanceof List)) {
+                        value = new ArrayList<>((Collection<?>) value);
+                    } else if (fieldType == Set.class && value instanceof Collection && !(value instanceof Set)) {
+                        value = new LinkedHashSet<>((Collection<?>) value);
+                    }
+
                     if (fieldType !=null && List.class.isAssignableFrom(fieldType) && value instanceof List) {
                         ParameterizedType genericType = null;
                         if(targetField2!=null) {
@@ -720,6 +739,22 @@ class MappingUtils {
                             setValue(to, convertedValue, targetField2, setter);
                         }
 
+                    } else if (fieldType != Object.class
+                            && fieldType.isInstance(value)
+                            && (value instanceof Collection || value instanceof Map)) {
+                        Type declared = targetField2 != null
+                                ? targetField2.getGenericType()
+                                : setter instanceof Method
+                                        ? ((Method) setter).getGenericParameterTypes()[0]
+                                        : fieldType;
+                        Object held = held(value, declared, isIncludeUndefined, guardMap, skipNull);
+                        // A TreeSet or a map of its own kind, whose elements are of the field's kind already
+                        setValue(
+                                to,
+                                fieldType.isInstance(held) || !held.equals(value) ? held : value,
+                                targetField2,
+                                setter);
+
                     } else if (value instanceof Map && !fieldType.isAssignableFrom(Map.class)) {
                         Object nestedObj = fieldType.getDeclaredConstructor().newInstance();
                         copy(value, nestedObj, null, null, isIncludeUndefined, guardMap, skipNull);
@@ -727,7 +762,9 @@ class MappingUtils {
 
                     } else {
                         if( !isPrimitiveOrWrapperOrString(fieldType) && fieldType!= value.getClass()) {
-                            if(fieldType.isArray()) {
+                            if (isTakenAsItIs(value, fieldType)) {
+                                setValue(to, convertType(value, fieldType), targetField2, setter);
+                            } else if (fieldType.isArray()) {
                                 Class<?> componentType = fieldType.getComponentType();
 
                                 if (value instanceof List) {
@@ -758,7 +795,7 @@ class MappingUtils {
 
             } catch (Exception e) {
                 // Log individual field mapping failures and continue processing
-                System.err.println("Warning: Failed to copy field " + fromName + " -> " + toName + ": " + e.getMessage());
+                logger.warn("Failed to copy field {} -> {}: {}", fromName, toName, e.getMessage());
                 // throw new RuntimeException("copy error: " + fromName + " -> " + toName, e);
             }
         }
@@ -883,9 +920,67 @@ class MappingUtils {
                 // Map handling would go here if needed
             }
         } catch (RuntimeException | IllegalAccessException | InvocationTargetException | InstantiationException | NoSuchMethodException re) {
-            //System.err.println("Error in setValue: " + re.getMessage());
-            // Exception handling - continue processing
+            // A null a setter refuses, as a protobuf builder's does, is a field left unset. The rest continues too.
+            if (value != null) {
+                Throwable cause = re instanceof InvocationTargetException ? re.getCause() : re;
+                logger.warn(
+                        "A {} is not taken by a field of {}: {}",
+                        value.getClass().getName(),
+                        target.getClass().getName(),
+                        String.valueOf(cause));
+            }
         }
+    }
+
+    /**
+     * Whether a value goes into the field itself, converted by convertType at most: a number into a decimal, a text
+     * into an enum, and a value of the field's own kind where that is no class to make and fill - an Object, an
+     * interface, an abstract class, an array or a class of the JDK.
+     */
+    private static boolean isTakenAsItIs(Object value, Class<?> fieldType) {
+        if (value instanceof Number && (fieldType == BigDecimal.class || fieldType == BigInteger.class)) return true;
+        if (value instanceof String && fieldType.isEnum()) return true;
+        return fieldType.isInstance(value)
+                && (Modifier.isAbstract(fieldType.getModifiers())
+                        || fieldType.isArray()
+                        || fieldType.getName().startsWith("java."));
+    }
+
+    /**
+     * What a set, a map or a list inside one holds in the target: a copy of it, with each element made into the
+     * declared kind as a list's items are. An entity is so never put into a set of DTOs.
+     */
+    private static Object held(
+            Object value, Type type, boolean isIncludeUndefined, Map<String, MappingGuard> guardMap, boolean skipNull)
+            throws IllegalAccessException, InvocationTargetException, InstantiationException, NoSuchMethodException,
+                    NotMadeIntoAMessage {
+        if (value == null) return null;
+        Type declared = type instanceof WildcardType wild ? wild.getUpperBounds()[0] : type;
+        if (declared instanceof ParameterizedType made) {
+            Type[] kinds = made.getActualTypeArguments();
+            if (value instanceof Map && kinds.length == 2) {
+                Map<Object, Object> copy = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                    copy.put(
+                            held(entry.getKey(), kinds[0], isIncludeUndefined, guardMap, skipNull),
+                            held(entry.getValue(), kinds[1], isIncludeUndefined, guardMap, skipNull));
+                }
+                return copy;
+            }
+            if (value instanceof Collection && kinds.length == 1) {
+                Collection<Object> copy = value instanceof Set ? new LinkedHashSet<>() : new ArrayList<>();
+                for (Object item : (Collection<?>) value) {
+                    copy.add(held(item, kinds[0], isIncludeUndefined, guardMap, skipNull));
+                }
+                return copy;
+            }
+            declared = made.getRawType();
+        }
+        if (!(declared instanceof Class) || ((Class<?>) declared).isInstance(value)) return value;
+        Class<?> kind = (Class<?>) declared;
+        return isPrimitiveOrWrapperOrString(kind) || isTakenAsItIs(value, kind)
+                ? convertType(value, kind)
+                : convertObject(value, kind, isIncludeUndefined, guardMap, skipNull);
     }
 
     /**
@@ -913,6 +1008,10 @@ class MappingUtils {
             if (targetType == Long.class || targetType == long.class) return num.longValue();
             if (targetType == Double.class || targetType == double.class) return num.doubleValue();
             if (targetType == Float.class || targetType == float.class) return num.floatValue();
+            if (targetType == Short.class || targetType == short.class) return num.shortValue();
+            if (targetType == Byte.class || targetType == byte.class) return num.byteValue();
+            if (targetType == BigDecimal.class) return new BigDecimal(num.toString());
+            if (targetType == BigInteger.class) return new BigDecimal(num.toString()).toBigInteger();
             if (targetType == String.class) return num.toString();
         }
         // Any -> String

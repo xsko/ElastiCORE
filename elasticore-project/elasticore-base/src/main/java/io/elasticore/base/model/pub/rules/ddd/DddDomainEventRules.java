@@ -253,12 +253,15 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor, Even
 
         for (String event : events) {
             c.varLine("fieldList", "")
-             .varLine("fieldList", "/** Says that this %s was %s. Called by the domain, never from here. */",
-                     e.getName(), event.toLowerCase())
-             .varLine("fieldList", "public void raise%s() {", event)
-             // The moment is taken now, the identity later: the row may not
-             // have one until it is written, but it happened when it was said.
-             .varLine("fieldList", "    java.time.Instant occurredOn = java.time.Instant.now();");
+                    .varLine(
+                            "fieldList",
+                            "/** Says that this %s was %s. Called by the domain, never from here. */",
+                            e.getName(),
+                            event.toLowerCase(java.util.Locale.ROOT))
+                    .varLine("fieldList", "public void raise%s() {", event)
+                    // The moment is taken now, the identity later: the row may not
+                    // have one until it is written, but it happened when it was said.
+                    .varLine("fieldList", "    java.time.Instant occurredOn = java.time.Instant.now();");
             // What it carries is also taken now: the state the domain was in
             // when it spoke, not whatever it is by the time of the flush.
             StringBuilder args = new StringBuilder(identityArguments(e));
@@ -316,10 +319,13 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor, Even
 
         for (String event : events) {
             c.varLine("fieldList", "")
-             .varLine("fieldList", "/** Says that this %s was %s. Called by the domain, never from here. */",
-                     e.getName(), event.toLowerCase())
-             .varLine("fieldList", "fun raise%s() {", event)
-             .varLine("fieldList", "    val occurredOn = java.time.Instant.now()");
+                    .varLine(
+                            "fieldList",
+                            "/** Says that this %s was %s. Called by the domain, never from here. */",
+                            e.getName(),
+                            event.toLowerCase(java.util.Locale.ROOT))
+                    .varLine("fieldList", "fun raise%s() {", event)
+                    .varLine("fieldList", "    val occurredOn = java.time.Instant.now()");
             StringBuilder args = new StringBuilder(identityArgumentsKt(e));
             for (FieldSpec f : payloadOf(e, event)) {
                 c.varLine("fieldList", "    val %sAtRaise = this.%s", f.name(), f.name());
@@ -459,6 +465,20 @@ public class DddDomainEventRules implements CodeRules, ArtifactContributor, Even
                                                                     ? "is what every event calls the moment it was raised; give the field another name"
                                                                     : "is the identity, which every event already carries"));
                     continue;
+                }
+                String kept = f.hasDsl("encrypt")
+                        ? "encrypt"
+                        : f.hasDsl("password") ? "password" : f.hasDsl("writeonly") ? "writeonly" : null;
+                if (kept != null
+                        && SourceCode.firstInRun(
+                                "eventKept", e.domainClassName() + "." + e.getName() + "." + name + "." + fn)) {
+                    io.elasticore.base.util.ConsoleLog.storeLog(
+                            "DSL_WARN",
+                            String.format(
+                                    "[%s] %s.@event(%s(...)): '%s' is @%s, and the event carries its value as the entity"
+                                            + " holds it - to every handler and, with outbox: true, into the outbox"
+                                            + " table. Leave it out and let the handler read the row by its key.",
+                                    e.domainClassName(), e.getName(), name, fn, kept));
                 }
                 out.add(f);
             }

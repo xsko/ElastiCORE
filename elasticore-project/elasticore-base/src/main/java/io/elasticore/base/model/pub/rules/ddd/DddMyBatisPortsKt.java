@@ -108,7 +108,7 @@ final class DddMyBatisPortsKt {
         String genId = MyBatisSql.genIdExpression(pk);
         if (genId != null) b.add("        if (%s == null) Rows.set(%s, \"%s\", %s)", id, var, pk.name(), genId);
         FieldSpec version = MyBatisSql.version(e);
-        boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
+        boolean objectVersion = version != null;
         b.add("        life.beforeInsert()");
         if (!singles.isEmpty())
             b.add(
@@ -262,7 +262,7 @@ final class DddMyBatisPortsKt {
                 .add("private fun isNew(%s: %s): Boolean {", var, root);
         if (objectVersion) {
             b.add("    return %s == null", syntax.getter(var, version.name()));
-        } else if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) {
+        } else if (MyBatisSql.generatedKey(pk)) {
             b.add("    return %s == null", id);
         } else {
             b.add("    val key = %s", id).add("    return key == null || !%s.existsById(key)", mapper);
@@ -380,7 +380,7 @@ final class DddMyBatisPortsKt {
     /** A member just inserted holds the version the row was given (COALESCE(version, 0)). */
     private static void insertedVersion(
             DddMongoPorts.Lines b, Syntax syntax, String var, FieldSpec version, String indent) {
-        if (version == null || version.hasDslAny("primitive", "prim")) return;
+        if (version == null) return;
         b.add(
                 "%sif (%s == null) Rows.set(%s, \"%s\", %s)",
                 indent, syntax.getter(var, version.name()), var, version.name(), zero(version));
@@ -465,12 +465,12 @@ final class DddMyBatisPortsKt {
                 bumpVersion(b, syntax, "m", mVersion, "                ");
             }
             b.add("            } else {");
-            if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
+            if (MyBatisSql.generatedKey(mpk)) {
                 b.add("                Rows.set(m, \"%s\", null)", mpk.name());
             }
             String genId = MyBatisSql.genIdExpression(mpk);
             if (genId != null) b.add("                if (%s == null) Rows.set(m, \"%s\", %s)", mid, mpk.name(), genId);
-            if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
+            if (mVersion != null) {
                 b.add("                Rows.set(m, \"%s\", null)", mVersion.name());
             }
             for (String line : DddMongoPorts.NEWLINE.split(created.toString())) {
@@ -535,12 +535,12 @@ final class DddMyBatisPortsKt {
                 bumpVersion(b, syntax, "m", mVersion, "            ");
             }
             b.add("        } else {");
-            if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
+            if (MyBatisSql.generatedKey(mpk)) {
                 b.add("            Rows.set(m, \"%s\", null)", mpk.name());
             }
             String genId = MyBatisSql.genIdExpression(mpk);
             if (genId != null) b.add("            if (%s == null) Rows.set(m, \"%s\", %s)", getKey, mpk.name(), genId);
-            if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
+            if (mVersion != null) {
                 b.add("            Rows.set(m, \"%s\", null)", mVersion.name());
             }
             for (String line : DddMongoPorts.NEWLINE.split(created.toString())) {

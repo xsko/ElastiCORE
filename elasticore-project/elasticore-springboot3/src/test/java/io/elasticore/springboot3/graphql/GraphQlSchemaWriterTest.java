@@ -93,6 +93,20 @@ class GraphQlSchemaWriterTest {
                 .contains("input StampInput {\n  by: String\n}");
     }
 
+    /** A value no part of which is answered is {} in the JSON; GraphQL has no such type, and stopped the build. */
+    @Test
+    void aValueNoPartOfWhichIsAnsweredIsLeftOut(@TempDir File resources) throws Exception {
+        String cartons = GraphQlSchemaWriter.schemas(List.of(Fixtures.CartonController.class))
+                .get("cartons");
+        assertThat(cartons)
+                .contains("type Carton {\n  title: String\n}")
+                .contains("input CartonInput {\n  title: String\n  tally: TallyInput\n  crates: [CrateInput]\n}")
+                .contains("input TallyInput {\n  code: String\n}")
+                .doesNotContain("type Tally", "type Crate");
+        assertThat(GraphQlSchemaWriter.write(resources, List.of(Fixtures.CartonController.class)))
+                .isEmpty();
+    }
+
     @Test
     void refusesAnOperationTwoDomainsName() {
         assertThatThrownBy(() -> GraphQlSchemaWriter.schemas(
@@ -297,7 +311,7 @@ class GraphQlSchemaWriterTest {
                 .schemaResources(resources)
                 .configureRuntimeWiring(config.elastiCoreGraphQlScalars())
                 .configureRuntimeWiring(controllers)
-                .exceptionResolvers(Arrays.asList(controllers.getExceptionResolver(), config.elastiCoreGraphQlErrors()))
+                .exceptionResolvers(Arrays.asList(controllers.getExceptionResolver(), new GraphQlErrors()))
                 .build();
         return ExecutionGraphQlServiceTester.create(new DefaultExecutionGraphQlService(source));
     }

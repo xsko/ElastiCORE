@@ -134,6 +134,7 @@ class OwnFieldsTest {
         may("verify/IdReferences.java", 1, "what a DTO of the project's own names");
         may("verify/InheritedRelations.java", 2, "which ones the entity or the DTO has already");
         may("verify/NamedColumns.java", 1, MODEL);
+        may("verify/BackReferences.java", 1, MODEL + ": a list is read by the field that points back");
         may("verify/SortablePaths.java", 1, MODEL);
         may("../ossie/OssieSemanticModelExporter.java", 2, MODEL);
         may("base/PortRequests.java", 1, "the methods of a port");

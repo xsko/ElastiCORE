@@ -60,7 +60,7 @@ public class PrimitiveTypeUtil {
         if (type == null) {
             return false;
         }
-        return PRIMITIVE_TYPES.contains(type.toLowerCase());
+        return PRIMITIVE_TYPES.contains(type.toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -73,7 +73,7 @@ public class PrimitiveTypeUtil {
         if (primitiveType == null) {
             return null;
         }
-        String wrapper = PRIMITIVE_TO_WRAPPER.get(primitiveType.toLowerCase());
+        String wrapper = PRIMITIVE_TO_WRAPPER.get(primitiveType.toLowerCase(java.util.Locale.ROOT));
         return wrapper != null ? wrapper : primitiveType;
     }
 
@@ -87,7 +87,7 @@ public class PrimitiveTypeUtil {
         if (type == null) {
             return null;
         }
-        return TYPE_TO_BASE_FIELD_TYPE.get(type.toLowerCase());
+        return TYPE_TO_BASE_FIELD_TYPE.get(type.toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -102,9 +102,9 @@ public class PrimitiveTypeUtil {
         if (sqlQuery == null || sqlQuery.trim().isEmpty()) {
             return false;
         }
-        
-        String query = sqlQuery.trim().toLowerCase();
-        
+
+        String query = sqlQuery.trim().toLowerCase(java.util.Locale.ROOT);
+
         // First check if this is a multi-column query
         if (isMultiColumnQuery(query)) {
             return false;  // Multi-column queries are not single value queries
@@ -138,9 +138,9 @@ public class PrimitiveTypeUtil {
         if (sqlQuery == null || sqlQuery.trim().isEmpty()) {
             return declaredReturnType;
         }
-        
-        String query = sqlQuery.trim().toLowerCase();
-        
+
+        String query = sqlQuery.trim().toLowerCase(java.util.Locale.ROOT);
+
         // Analyze aggregate functions to determine return type
         String aggregateType = getAggregateReturnType(query);
         if (aggregateType != null) {
@@ -262,10 +262,10 @@ public class PrimitiveTypeUtil {
         if (sqlQuery == null || returnType == null) {
             return true;  // Can't validate, assume valid
         }
-        
-        String query = sqlQuery.trim().toLowerCase();
-        String type = returnType.toLowerCase();
-        
+
+        String query = sqlQuery.trim().toLowerCase(java.util.Locale.ROOT);
+        String type = returnType.toLowerCase(java.util.Locale.ROOT);
+
         // COUNT should return numeric types
         if (query.contains("count(") && !isNumericType(type)) {
             return false;

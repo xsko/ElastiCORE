@@ -32,6 +32,16 @@ public class MyBatisSchemaRules implements CodeRules {
 
     public static final String TARGET = "mybatisSchema";
 
+    /** Says the outbox table of a domain whose rules write one, for a run that writes none of their files. */
+    public static void sayOutbox(String domain, DomainSpec d) {
+        if (io.elasticore.base.model.pub.rules.ddd.DddOutboxRules.writesOutbox(d.config("outbox"), d.entities())) {
+            MyBatisTables.outboxOf(
+                    domain,
+                    io.elasticore.base.model.pub.rules.ddd.DddOutboxRules.tableName(
+                            d.config("table.prefix"), d.className()));
+        }
+    }
+
     @Rule(value = "mybatis-schema", target = TARGET, order = 10)
     void schema(DomainSpec d) {
         SourceCode c = ctx(d);

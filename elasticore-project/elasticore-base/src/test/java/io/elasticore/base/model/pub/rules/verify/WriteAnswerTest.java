@@ -98,10 +98,19 @@ public class WriteAnswerTest {
                     ? "RowKey.required(\"deedId\", dto.getDeedId());\n        BeanValidation.validatePresent(dto);"
                     : "RowKey.required(\"deedId\", dto.deedId)\n        BeanValidation.validatePresent(dto)";
             assertEquals(1, count(service, asked), service);
-            assertEquals(1, count(service, "RowKey.rows(dtoList)"), service);
+            // The batch, and the delete of several, which asks each row for its key.
+            assertEquals(2, count(service, "RowKey.rows(dtoList)"), service);
+            assertEquals(
+                    1,
+                    count(
+                            service,
+                            language.equals("java")
+                                    ? "RowKey.required(\"deedId\", dto.getDeedId());\n            result.add("
+                                    : "RowKey.required(\"deedId\", dto.deedId)\n            result.add("),
+                    service);
             assertTrue(
                     p.named("crm-messages.properties")
-                            .contains("key.required={0} is missing: it says which row to update\n"),
+                            .contains("key.required={0} is missing: it says which row is meant\n"),
                     p.named("crm-messages.properties"));
         }
     }

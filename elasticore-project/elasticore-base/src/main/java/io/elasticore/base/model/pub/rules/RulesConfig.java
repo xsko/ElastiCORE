@@ -261,7 +261,7 @@ public final class RulesConfig {
     /** One word of a mode as a persistence, or null when it is not one. */
     public static Persistence persistenceNamed(String name) {
         if (name == null) return null;
-        String key = name.trim().toLowerCase();
+        String key = name.trim().toLowerCase(java.util.Locale.ROOT);
         if (key.equals("jpa")) return Persistence.JPA;
         if (key.equals("mybatis")) return Persistence.MYBATIS;
         if (key.equals("mongo") || key.equals("mongodb")) return Persistence.MONGO;
@@ -513,7 +513,7 @@ public final class RulesConfig {
      */
     public static Architecture architectureNamed(String name) {
         if (name == null) return null;
-        String key = name.trim().toLowerCase().replace('-', '_');
+        String key = name.trim().toLowerCase(java.util.Locale.ROOT).replace('-', '_');
         if (key.isEmpty()) return null;
 
         if (key.equals("ddd") || key.equals("domain_model")) return Architecture.DOMAIN_MODEL;
@@ -526,7 +526,7 @@ public final class RulesConfig {
     /** As above, for the language. */
     public static Language languageNamed(String name) {
         if (name == null) return null;
-        String key = name.trim().toLowerCase();
+        String key = name.trim().toLowerCase(java.util.Locale.ROOT);
         if (key.isEmpty()) return null;
 
         if (key.equals("kotlin") || key.equals("kt")) return Language.KOTLIN;

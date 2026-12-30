@@ -1,7 +1,9 @@
 package io.elasticore.springboot3.graphql;
 
 import graphql.execution.instrumentation.Instrumentation;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.PropertySource;
@@ -32,8 +34,8 @@ public class ElastiCoreGraphQlConfiguration {
     }
 
     @Bean
-    public DataFetcherExceptionResolver elastiCoreGraphQlErrors() {
-        return new GraphQlErrors();
+    public DataFetcherExceptionResolver elastiCoreGraphQlErrors(ObjectProvider<MessageSource> messageSource) {
+        return new GraphQlErrors(messageSource.getIfUnique());
     }
 
     /** A field with @Mask is answered masked, as the REST API writes it. */

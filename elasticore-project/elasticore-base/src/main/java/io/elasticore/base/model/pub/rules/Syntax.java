@@ -532,7 +532,7 @@ public enum Syntax {
         }
 
         public String lowerCase(String expression) {
-            return expression + ".toLowerCase()";
+            return expression + ".toLowerCase(java.util.Locale.ROOT)";
         }
 
         public String cast(String type, String expression) {

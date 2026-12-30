@@ -242,7 +242,7 @@ has no REST API by it. If it is meant, write it before the --, else without the 
 ### 레이어드 states: 명령과 읽기 전용 필드 (Layered states: commands and read-only fields)
 
 **누구:** `states:` 와 서비스(`@expose` 또는 `@service`)가 있는 레이어드 엔티티(JPA, MyBatis, MongoDB; Java, Kotlin)
-(#320). 3.0 은 초기 상태만 썼습니다. **보이는 것:** 전이마다 CoreService 에 `ship(id)` 가 생깁니다 - 행을 읽고
+(#320). 3.0 은 경고만 하고 아무것도 쓰지 않았습니다. **보이는 것:** 전이마다 CoreService 에 `ship(id)` 가 생깁니다 - 행을 읽고
 (404), `@access` 를 검사하고, 상태를 검사하고(409 `state.<Entity>.<field>.ship`), 전이하고, `@stamp` 시각을 넣고, 서비스가
 오버라이드할 수 있는 빈 `onShip(entity)` 를 부르고, 저장합니다 - API 에는 `POST /{id}/ship` 이 생깁니다(GraphQL 이 켜져
 있으면 GraphQL 뮤테이션, TypeScript 클라이언트에는 `canShip`/`ship`). `delete:` 는 삭제 전에 검사합니다(409 `state.<Entity>.<field>.delete`).
@@ -252,6 +252,14 @@ has no REST API by it. If it is meant, write it before the --, else without the 
 **할 일:** 수정으로 상태를 바꾸던 클라이언트는 대신 명령을 부릅니다. `delete:` 가 나열하지 않은 상태에서의 삭제는
 거절됩니다. **3.0 의 동작:** 설정은 없습니다 - `states:` 를 적는 것이 선택입니다. `states:` 를 빼면 그 엔티티는
 초기 상태도 받지 않습니다.
+**3.0 에서 직접 쓴 생명주기** (첫째, 셋째, 마지막은 `elcoreMigrationCheck` 가 찾은 것을 나열합니다):
+- `XxxService` 에 직접 쓴 `ship(String)`: 이제 CoreService 에 같은 이름의 메서드가 있습니다. 반환 타입이 다르거나 접근이 더 좁으면
+  컴파일되지 않습니다. 같으면 오버라이드가 되어 생성된 검사가 실행되지 않습니다. 지우거나 이름을 바꾸세요;
+- `POST .../{id}/ship` 을 받는 직접 쓴 컨트롤러: Spring 이 시작할 때 "Ambiguous mapping" 으로 멈춥니다. 둘 중 하나를 지우세요;
+- DTO 에 상태를 넣고 저장하는 코드(`dto.setStatus(SHIPPED); update(dto)`): 호출은 돌아오지만 저장되지 않습니다. `ship(id)` 를 부르세요;
+- 경고만 나던 `@stamp` 중 쓸 수 없는 것(`string` 필드, 초기 상태, 없는 상태)은 빌드를 멈춥니다;
+- 상태 없이 저장된 행: 모든 전이와 삭제가 409 이고, 요청으로는 상태를 넣을 수 없습니다. 데이터베이스에서 고치세요:
+  `UPDATE orders SET status = 'PLACED' WHERE status IS NULL;`
 
 ### 홀더를 읽는 사람에게 실리는 중첩 행 (Nested rows for the holder's readers)
 
@@ -317,8 +325,8 @@ TypeScript 타입); DSL 에 적고 X 의 것보다 뒤에 만들어지던 검색
 
 ### MyBatis·MongoDB 의 단어 검색 (Words search under MyBatis and MongoDB)
 
-**누구:** 검색 DTO 필드에 `@search(words: ...)` 가 있는 `mode: mybatis` 또는 `mode: mongo`
-(`keyword: string(50) @search(words: name, description, category.name)`) (#410). **보이는 것:** 3.0 은 경고와 함께 조건을
+**누구:** 검색 DTO 필드에 `@search(words:...)` 가 있는 `mode: mybatis` 또는 `mode: mongo`
+(`keyword: string(50) @search(words:name, description, category.name)`, `words:` 뒤에 공백 없이) (#410). **보이는 것:** 3.0 은 경고와 함께 조건을
 빼서 검색창이 모든 행에 맞았습니다. 3.1 은 JPA 코드처럼 검색합니다 - 모든 단어가 경로 중 하나에 있어야 하고,
 대소문자를 무시합니다(MyBatis 는 `LIKE`, MongoDB 는 정규식). 그 속성을 보내는 검색은 이제 좁혀집니다.
 모드가 닿지 못하는 경로(MyBatis: 조인한 행의 관계나 컬렉션 행의 관계, MongoDB: 참조를 거치는 경로)는 DSL 경고이고
@@ -422,8 +430,31 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 그 buyer 의 구성원의 부모이기도 할 때)는 `@objectref` 처럼 객체로 남습니다. 직접 쓴 DTO 가 키를 이름으로 적은 관계(`buyerBuyerId: long
 @ref(buyer.buyerId)`)도 객체로 남고, 그 줄은 그대로 동작합니다. `buyerId` 로 바꾸려면 그 줄을 지우십시오.
 
+### 이전 3.0 에서 올릴 때 (From a 3.0 before 3.0.261220)
+
+이 장은 3.1 을 마지막 3.0 과 비교합니다. 3.0.261207 이나 그 이전에서 올리면 다음도 바뀝니다:
+
+- HTTP 포트의 `void` 메서드는 모든 4xx·5xx 에서 `HttpPortException` 을 던집니다. `DELETE` 의 404 가 "이미 없음" 이라면 잡아서 `getStatusCode()` 를 확인하세요.
+- 주소가 없는 포트는 `shop.NoUrlPort.url is not set` 으로 실패합니다. 전에는 자기 호스트의 80 포트를 불렀습니다.
+- 폼 전송은 JSON 의 이름, enum 코드, 숫자로 보내고, 목록은 항목마다 필드 하나로 보냅니다. 다른 형태로 보내려면 DTO 대신 `MultiValueMap` 을 받으세요.
+- `namespace.control` 도 `namespace.base` 도 없는 도메인에는 REST 컨트롤러가 생기지 않습니다. API 를 제공하려면 `namespace.control` 을 적으세요.
+- `BadRequestException` 은 받는 처리기가 없으면 400 입니다. 전에는 500 이었습니다.
+- `Mapper.of` 와 `JoinSpec.findAll(em, dto)` 는 다른 클래스의 enum 에 같은 이름의 상수를(없으면 null 을) 넣고, 목록은 항목마다 넘깁니다.
+- `elcoreValidate -Pstrict` 는 새 경고에서 실패합니다: 보이는 것과 다르게 읽히는 타입(`decimal(10, 2)`)과 읽을 수 없는 `@invariant`.
+- `@search(isnull)` 은 더 이상 권장하지 않습니다. 대신 쓸 `@searchFlag` 를 빌드가 알려 줍니다.
+- 3.0.261207 이전: `pageSize` 가 1000 을 넘으면 400 입니다(`@expose(maxPageSize=N)`, `config: maxPageSize`). 3.0.261124 이전: 응답에 없는 속성으로 정렬해도 400 입니다.
+
 ### 작은 변경 (Smaller changes)
 
+- **폼 전송의 날짜** (The dates of a form post): 포트가 폼으로 보내는 `datetime` 은 JSON 과 같은 형식 `paidAt=2026-12-12 10:15:30` 입니다. 3.0 은 `2026-12-12T10:15:30.123` 을 보냈습니다. `@format` 이 있는
+  `date` 는 그 형식으로, `time` 은 초까지 보냅니다. 런타임 라이브러리만 올려도 바뀝니다. 받는 쪽이 옛 형식을 원하면 필드에 `@format` 을 적거나 `MultiValueMap` 을 보내세요.
+- `@encrypt` 필드로 정렬하면 400 입니다(#545): 그 컬럼에는 읽는 사람이 알 수 있는 순서가 없습니다.
+- `dto @searchable(X)` 와 일반 `entity @dto` 의 검색 DTO 는 X 를 보는 것으로 다룹니다(#492): X 의 정렬 목록에 없는 정렬은 400 이고, X 의 `@sort` 가 기본 순서이며, X 의 암호화된 필드를
+  검색하거나 거쳐 가는 검색은 빌드를 멈춥니다.
+- 2.x 호환 규칙 세트(`publisher.rules: [jpa-springboot]`)는 `@embeddable` 의 `to<X>DTOList`·`to<X>List` 를 쓰지 않습니다. 그것을 부르던 코드는 목록을 직접 변환합니다.
+- Ossie 내보내기: 한 데이터베이스만 읽는 식(`@formula` 의 서브쿼리)은 `dialects` 가 아니라 `nonportable_dialects` 아래에 들어갑니다.
+- `mappedBy` 없이 적은 엔티티 목록은 그 엔티티가 되가리키면(`articles: List<Article>`, Article 에 `board: Board`) 2.x 처럼 그 필드로 읽고, 빌드가 알려 줍니다.
+  3.0 과 rc6 이전의 3.1.0 후보는 그 짝을 별도 테이블에 저장했습니다. 그 테이블에만 있는 행이 있으면 먼저 옮기거나, `@jpa:JoinTable` 로 유지하세요.
 - **반올림되어 저장된 decimal 코드** (Rows with a rounded decimal code. JPA 에서 enum 의 `@db` 필드가 `decimal` 이고 소수점 아래가 두 자리보다 긴 코드, `new java.math.BigDecimal("2.2525")`): 컬럼이 `code: decimal(9,4)` 일 때도
   `DECIMAL(38,2)` 였습니다. 행은 `2.25` 로 저장됐고, 읽을 때마다 500 이 났습니다. 이제 생성되는 컬럼에는 모든 코드가 들어갑니다. 필드가 코드보다 짧으면 써야 할 타입을 경고로 알려 줍니다.
   데이터베이스의 컬럼을 바꾸고 행을 고치세요. 컬럼을 그대로 두면 새 행도 반올림됩니다. H2 와 PostgreSQL: `ALTER TABLE item ALTER COLUMN rate SET DATA TYPE DECIMAL(9,4);`,
@@ -662,7 +693,8 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 ```
 
 **생성되는 소스 코드는 바뀌지 않습니다** - 2.x 의 결함을 고친 몇 곳만 다르고, 그 목록은
-`elasticore-history.md` 에 있습니다. 2.x 처럼 손으로 쓴 `elcore` 태스크나 `@ElastiCore` 로
+`elasticore-history.md` 에 있습니다. 3.1 부터는 두 가지가 더 다릅니다: 검색 DTO 가 엔티티의 순서에 좌우되지 않고(`@searchable(entity=X)` DTO 에서 적지 않은 X 의 필드가 빠짐. 2.2.261026 도 같음),
+`@dtype` 이 붙은 임베디드 값이 OpenAPI 문서에서 읽기 전용이 아닙니다. 2.x 처럼 손으로 쓴 `elcore` 태스크나 `@ElastiCore` 로
 생성하는 프로젝트는 2.x 생성기를 그대로 부르므로, 3.0 의 새 기능(DDD, 헥사고날, Kotlin,
 TypeScript)은 선언해야 켜집니다.
 
@@ -866,6 +898,10 @@ elasticore:
 | 직접 쓴 코드가 `save`·`update` 전에 DTO 에 넣는 `@readonly`·`@noinput` 값 | DTO → 엔티티로 복사되어 저장됨 | 복사하지 않음: 서버가 정하는 값이라 DTO 에 넣은 값은 오류 없이 버려짐 | 확장 서비스의 `beforeSave(entity, request)` 에서 엔티티에 넣습니다(아래). DTO 에 그런 setter 를 부르는 직접 쓴 줄은 `elcoreMigrationCheck` 가 알려 줍니다 |
 | 엔티티의 DTO 필드에 적은 `@default` | DTO 가 기본값으로 시작함: `new OrderDTO().getQty()` 는 기본값이고, 그 필드를 보내지 않은 수정은 저장된 값을 기본값으로 되돌림 | DTO 는 빈 채로 시작함: 생성은 기본값을 저장하고, 수정은 저장된 값을 그대로 둠 | 직접 쓴 코드가 새 DTO 에서 기본값을 읽는다면 엔티티에서 읽습니다 (`elasticore-annotation-guide.md` 의 "@default") |
 | 양 끝을 준 `date` 검색 (`@search(between)`, 그리고 `@expose` 의 모든 `date`) | `To` 다음 날의 행도 답함 | `From` 부터 `To` 까지의 날을 답함 | 호출하는 쪽이 이를 피하려고 `To` 를 하루 앞당겨 보낸다면 그 처리를 뺍니다 |
+| 1:1 관계의 반대쪽 (양쪽 모두 `customer: Customer @OneToOne`, 또는 `@OneToOne(mappedBy=...)`) | 양쪽에 컬럼이 있고 둘 다 씀 | `mappedBy` 를 적으면 그쪽에는 컬럼이 없고, 상대 행으로 읽음 | 반대쪽 컬럼에만 저장된 짝은 더 이상 찾지 못합니다: 3.0 코드를 실행하기 전에 키를 가진 쪽으로 옮기고, 옛 컬럼의 `NOT NULL` 을 풉니다. 관계와 SQL 은 `elcoreMigrationCheck` 가 나열합니다 |
+| 검색의 `pageSize` | 상한 없음 | 1000 을 넘으면 400 | 더 많이 읽는 화면이나 내보내기가 있으면 `@expose(maxPageSize=N)` 이나 `config: maxPageSize` |
+| 아무 속성으로나 정렬 | 정렬됨 | 응답에 없는 속성이면 400 | 응답에 있는 속성으로 정렬합니다 |
+| `@expose` 에서 `@writeonly`·`@nooutput`·`@password` 필드로 검색 | 검색 DTO 의 속성 | 그 속성이 없음: 보내면 오류 없이 더 많은 행을 찾음 | 클라이언트에서 뺍니다. 필요한 조건이면 직접 적은 검색 DTO 에 `@search` 필드로 둡니다 |
 | CoreService `save(dto)` | 키가 이미 있으면 그 행을 덮어씀 | 먼저 Bean Validation (`ConstraintViolationException`), 키가 이미 있으면 `DuplicateKeyException` | 있는 행은 `update(dto)` 로 바꿉니다 |
 | CoreService `update(dto)` | 검증 없음 | 먼저 Bean Validation (기본은 보낸 값만) - 없는 키보다 검증 오류가 먼저 납니다 | |
 | CoreService `delete(searchDTO)` | 조건으로 한 번에 지움 (bulk DELETE) | 찾은 행을 하나씩 지움 - 엔티티 리스너와 cascade 가 동작합니다 | |

@@ -135,6 +135,9 @@ port:
     메서드와 파라미터 이름이 나옵니다. 클라이언트가 보낸 값이면 호출하기 전에 확인하세요. 확인하지 않으면 API 가 500 으로 응답합니다
   - 쿼리에 쓰면(`@get("/search?type={type}")`) 그 파라미터의 값이 되고, 역시 인코딩합니다
 - 그 외: 쿼리 파라미터로 전송
+- 날짜·시각, enum, UUID 는 객체가 아니라 값입니다. URL 에 `{paramName}` 이 있으면 경로에, 없으면 쿼리에 넣습니다. 표기는 DTO 의
+  JSON 과 같습니다(`2026-10-03`, enum 은 `@json` 값). GET 이 아닌 요청이 보낼 것이 이 값 하나뿐이면 JSON 본문으로 보냅니다
+  (Since: 3.1.0)
 - null 인 인자: 단순 값이면 쿼리에서 빠지고, 함께 넘긴 객체는 그대로 보냅니다
 - GET 의 객체 파라미터는 필드마다 JSON 이름의 쿼리 파라미터로 보냅니다. 리스트는 원소마다 파라미터 하나로 보내고
   (`tags=a&tags=b`), 날짜는 DTO 의 JSON 에 쓰이는 문자열로 보냅니다 (`2026-12-12`). null 인 필드는 빼고, `@writeonly`
@@ -173,6 +176,10 @@ Property 키는 `{domainName}.{PortServiceName}.{속성명}` 패턴을 따릅니
 | `readTimeout` | `90000` | 응답 수신(read) 타임아웃 (ms) |
 | `writeTimeout` | `90000` | 요청 전송(write) 타임아웃 (ms) |
 | `responseTimeout` | `60000` | 전체 응답 타임아웃 (ms) |
+| `max-in-memory-size` | `16MB` | 읽을 수 있는 응답의 최대 크기. `64MB` 같은 크기, 제한이 없으면 `-1`. 모든 포트에 적용하려면 `elasticore.http.max-in-memory-size` (Since: 3.1.0) |
+
+속성 이름은 kebab-case 로도 쓸 수 있습니다(`connect-timeout`, `api-key`, `ignore-ssl`). 포트별 속성과 `elasticore.http` 모두
+같습니다. 두 가지를 함께 쓰면 camelCase 값을 적용합니다 (Since: 3.1.0).
 
 #### application.yml 예시
 
@@ -258,7 +265,7 @@ payment.PaymentApiService.url=https://api.payment.example.com/v2
 2. `authKey` → `Authorization: {authKey}` 헤더 설정 (raw)
 3. 메서드 인자의 `HttpAuthProvider` 인스턴스
 4. Spring Bean `{id}.httpAuthProvider`
-5. Spring Bean `{id}.httpTransformFactory`
+5. Spring Bean `{id}.httpTransformerFactory` (3.1.0 부터 `{id}.httpTransformFactory` 도 찾습니다. 그 전에는 앞의 이름만 찾았습니다)
 
 #### 타임아웃 설정 상세
 
@@ -270,6 +277,8 @@ WebClient(Reactor Netty) 경로와 RestTemplate(Multipart) 경로 모두에 적�
 2. **DSL `@timeout` 어노테이션 값** — Port 정의에 baked된 Port별 기본값
 3. **전역 런타임 property** — `elasticore.http.{connectTimeout|readTimeout|writeTimeout|responseTimeout}` (모든 Port의 base)
 4. **프레임워크 기본값** — connect=10000, read=90000, write=90000, response=60000
+
+1번과 3번은 kebab-case(`connect-timeout`)로 써도 됩니다. 같은 단계에 둘 다 있으면 camelCase 를 먼저 봅니다.
 
 즉 **전역(`elasticore.http.*`)을 base로 깔고, 그 위에 Port별(DSL 또는 property)로 덮어쓰는** 구조입니다.
 같은 Port에 DSL `@timeout` 값과 Port별 property가 모두 있으면 **property가 우선**합니다(운영 중 재빌드 없이 조정 가능).
@@ -489,9 +498,13 @@ public interface CreditCheckPort {
 |---|---|
 | 단순 값(문자열·숫자·boolean)이 URL의 `{이름}`에 있음 | 경로 한 칸, 인코딩해서 (null, 빈 문자열, `.`, `..` 은 거부) |
 | 그 밖의 단순 값 | 쿼리 파라미터 (null 이면 뺌) |
+| 날짜·시각, enum, UUID | 단순 값과 같은 자리에 JSON 표기로. GET 이 아닌 요청이 보낼 것이 이 값 하나뿐이면 JSON 본문 (Since: 3.1.0) |
 | 객체, GET | 객체의 속성을 쿼리 파라미터로 (null 제외, 컬렉션은 반복) |
 | 객체, 그 외 메서드 | JSON 본문 (null이면 본문 없음) |
 | 객체, `multipart/form-data` + `@contentType` | 파트 |
+
+메서드의 타입은 모델에 쓴 그대로입니다. JSON 표기로 보내는 값이 있으면 그 메서드는 default 메서드(Kotlin 은 본문이 있는 메서드)가
+되고, 위 검색 DTO 의 `HttpQuery.of` 처럼 `HttpQuery.text(day)` 로 바꾸어 `<메서드>Exchange` 를 호출합니다.
 
 4xx/5xx 응답도 런타임의 일반 요청처럼 **예외 없이** 응답 본문을 반환값으로 돌려줍니다 (생성된 설정이
 `PortAuth.passErrorBodies` 를 겁니다). 답이 아예 없으면(연결 거부, 시간 초과) `RestClientException` 입니다. 2.8 을 보세요.
@@ -501,7 +514,7 @@ public interface CreditCheckPort {
 | 예전 키 (계속 동작) | Spring Boot 4 키 |
 |---|---|
 | `erp.CreditCheckPort.url` | `spring.http.serviceclient.erp--credit-check-port.base-url` (그룹 이름 그대로, `--` 두 개) |
-| `erp.CreditCheckPort.connectTimeout`, `.readTimeout` (ms), 없으면 `elasticore.http.connectTimeout`, `.readTimeout` | `...connect-timeout`, `...read-timeout` |
+| `erp.CreditCheckPort.connectTimeout`, `.readTimeout` (ms), 없으면 `elasticore.http.connectTimeout`, `.readTimeout`. 모두 kebab-case 도 됨 (`.connect-timeout`, 3.1.0 부터) | `...connect-timeout`, `...read-timeout` |
 | `erp.CreditCheckPort.authKey`, `.apiKey` | (같은 키, apiKey가 우선) |
 | bean `erp.CreditCheckPort.httpAuthProvider` | (같은 빈 - 런타임처럼 Authorization이 든 헤더 목록을 받아 고침. 본문 인자는 `null`) |
 
@@ -521,7 +534,8 @@ public interface CreditCheckPort {
 - `@contentType` 없는 `multipart/form-data` (객체의 필드를 각각 파트로)
 - GET이 아닌데 객체 파라미터가 둘 이상 (런타임은 마지막 것만 보냄)
 - 배열 파라미터 (런타임은 `ids=1,2,3` 한 값으로 보냄)
-- URL의 `{이름}`에 맞는 단순 값 파라미터가 없음 (런타임은 그 부분을 지움)
+- URL의 `{이름}`에 맞는 단순 값, 날짜·시각, enum, UUID 파라미터가 없음 (런타임은 그 부분을 지움). 모델에 선언하지 않은 enum
+  클래스는 enum 으로 알아보지 못합니다
 - `HttpAuthProvider`나 `HttpTransformer`로 선언한 파라미터 (런타임은 그 호출의 헤더를 정하게 하지만, Spring 클라이언트는 쿼리나 본문으로 보냄). 인터페이스 타입으로 선언합니다: 구현 클래스로 선언한 파라미터는 알아보지 못합니다
 
 **지원하지 않는 것** (`httpPort: spring`일 때):
@@ -602,7 +616,7 @@ public PurchaseOrderDTO ship(String orderId) {
 - `ResponseStatusException` 이므로, 이 예외보다 먼저 생성된(그래서 처리기가 없는) `XxxApiErrors` 에서도 502 로 나갑니다
   (본문은 Spring Boot 의 것).
 - 포트 전체에 한 번에 걸고 싶으면(`httpPort: spring`) 그 그룹의 `RestClientHttpServiceGroupConfigurer` 에 상태를 보는
-  interceptor 를 더해 `PortCallException` 을 던지게 할 수도 있습니다. 설정으로 켜는 실패 정책은 아직 없습니다 (3.1 예정).
+  interceptor 를 더해 `PortCallException` 을 던지게 할 수도 있습니다. 실패 정책을 켜는 설정은 없습니다.
 
 **테스트 - 가짜 상대**
 
@@ -636,7 +650,7 @@ port:
 
 | 옵션 | 기본값 | 설명 |
 |------|--------|------|
-| `@datasource("name")` | (기본 데이터소스) | 사용할 EntityManagerFactory |
+| `@datasource("name")` | (기본 데이터소스) | 사용할 EntityManagerFactory. 데이터소스가 여럿인데 없는 이름을 쓰면 오류 (3.9) |
 | `nativeQuery` | `true` | Native SQL(`true`) 또는 JPQL(`false`) |
 | `ref` | - | 다른 메서드의 SQL 참조 |
 
@@ -717,7 +731,8 @@ int affected = orderPortService.insertOrderBatch(items);  // 2 (총 영향 행 �
 ```
 
 **동작 규칙**:
-- 모든 요소는 **단일 트랜잭션** 내에서 실행됩니다 (하나라도 실패하면 전체 롤백)
+- 모든 요소는 **단일 트랜잭션** 내에서 실행됩니다 (하나라도 실패하면 전체 롤백). JPA 가 없는 프로젝트도 같습니다 (Since: 3.1.0.
+  그 전에는 JPA 가 없으면 실패한 행 앞의 행이 남았습니다)
 - 정적 SQL이면 Query 객체를 1회 생성 후 파라미터만 재바인딩하여 반복 실행 (성능 최적화)
 - 동적 SQL(`${...}` 치환 또는 `/* if */` 조건 블록)이면 요소마다 SQL을 재처리
 - 빈 List 입력 시 SQL을 실행하지 않고 0을 반환
@@ -748,6 +763,8 @@ AND name LIKE :name /* if:name */
 - 조건이 단순 식별자(예: `status`)이면 해당 파라미터의 null/empty 여부로 판단
 - String 타입: null 또는 빈 문자열이면 조건 제거
 - 기타 타입: null이면 조건 제거
+- 인자가 하나든 여럿이든, 맵이든 같습니다 (Since: 3.1.0. 그 전에는 인자가 여럿이면 빈 문자열이어도 조건이 남았습니다)
+- 오타 등으로 읽을 수 없는 조건이면 그 줄을 빼고 경고를 한 번 남깁니다 (Since: 3.1.0)
 
 #### 블록 조건 (여러 줄)
 ```sql
@@ -883,11 +900,20 @@ port:
 - `EntityManagerFactory` 빈 이름으로 데이터소스 지정
 - 풀네임(`orderEntityManagerFactory`) 또는 약칭(`order`) 모두 사용 가능
 - 단일 데이터소스인 경우 `@datasource` 생략 가능
+- 애플리케이션에 없는 이름을 쓴 경우: 데이터소스가 여럿이면 있는 이름을 모두 알려 주는 `IllegalStateException` 으로 호출이
+  실패하고, 하나뿐이면 그 데이터소스에서 실행하면서 경고를 한 번 남깁니다 (Since: 3.1.0)
+- 다른 데이터소스에 쓰는 메서드는 그 데이터소스의 트랜잭션에서 실행합니다. 호출한 쪽이 그 데이터소스에 연 트랜잭션이 있으면
+  거기에 참여하고, 없으면 새로 열어 메서드가 끝날 때 커밋합니다. 기본 데이터소스의 트랜잭션이 롤백되어도 함께 롤백되지 않습니다 (Since: 3.1.0)
 
 ### 3.10 Native Query vs JPQL
 
 - `nativeQuery: true` (기본값): 데이터베이스 네이티브 SQL로 실행
-- `nativeQuery: false`: JPQL로 실행 (예: `SELECT u FROM User u WHERE u.name = :name`)
+- `nativeQuery: false`: JPQL로 실행 (예: `SELECT u FROM User u WHERE u.name = :name`). 페이지 조회와 INSERT, UPDATE, DELETE 도
+  JPQL 로 실행합니다 (Since: 3.1.0)
+  - 조회하는 값마다 필드 이름으로 별칭을 붙입니다: `SELECT u.name AS name, u.age AS age FROM User u`. 별칭이 없으면 별칭을
+    붙이라는 오류가 납니다. 반환 타입이 그 엔티티인 엔티티 조회와 값 하나만 조회하는 쿼리(`SELECT COUNT(u) FROM User u`,
+    `return: long`)에는 필요 없습니다
+  - `Page<T>` 의 전체 건수는 Hibernate 6.5(Spring Boot 3.3) 이상이어야 합니다
 
 ### 3.11 결과 매핑
 
@@ -895,6 +921,7 @@ port:
 - 컬럼명을 camelCase로 변환하여 필드 매칭 시도
 - 변환 실패 시 원본 컬럼명으로 매칭 (대소문자 무시)
 - 예: `user_name` → `userName` 필드 매칭
+- 상속받은 필드도 채웁니다 (Since: 3.1.0. 그 전에는 null 이었습니다). 부모와 이름이 같은 필드가 있으면 DTO 자신의 필드를 채웁니다
 
 **Map 매핑** (`Map` 반환 타입 사용 시, `List<Map<String,Object>>`):
 - `snake_case` 컬럼명 → `camelCase` 키로 자동 변환
@@ -902,10 +929,14 @@ port:
   `PortRowColumns`를 적용하는 MyBatis Spring Boot starter 가 있어야 합니다 (Since: 3.0.261112-rc12. 그 전에는 거기서 NULL
   컬럼이 맵에서 빠졌습니다)
 
-**날짜/시간 변환**:
-- `java.sql.Date` → `LocalDate`
-- `java.sql.Timestamp` → `LocalDateTime` 또는 `Instant`
-- `java.sql.Time` → `LocalTime`
+**날짜/시간 변환**: 드라이버와 Hibernate 버전이 무엇을 돌려주든 필드 타입에 맞춥니다 (Since: 3.1.0).
+- 날짜, 타임스탬프, 시간대가 있는 시각 → `LocalDate`, `LocalDateTime`, `LocalTime`, `Instant`, `OffsetDateTime`,
+  `ZonedDateTime`, `java.util.Date`. 시간대가 없는 값은 애플리케이션의 시간대로 봅니다
+- `java.sql.Time` → `LocalTime` 만
+- 숫자나 문자열은 날짜로 바꾸지 않습니다
+
+**배열 컬럼**: `StringArrayConverter`, `IntegerArrayConverter` 가 저장한 텍스트 컬럼은 포트가 `String[]`, `Integer[]` 로 읽지
+못합니다. 필드를 `string` 으로 선언해 나누거나 엔티티로 조회하세요.
 
 ### 3.12 파라미터 입력 처리
 
@@ -1308,14 +1339,16 @@ query: |
 - 매우 복잡한 비즈니스 로직은 서비스 레이어에서 처리 권장
 
 ### 메서드 네이밍 규칙
+이름에 `update`, `insert`, `delete` 가 들어간 메서드는 쓰기로 실행됩니다. 그 밖의 이름은 조회로 실행되므로, INSERT 나 DELETE 를 쓴 `createOrder`, `removeOld` 는 실패합니다.
+
 | 접두사 | 용도 | 반환 타입 |
 |--------|------|----------|
 | `find`, `get`, `search` | 조회 | `List<T>`, `Page<T>`, `T` |
 | `count` | 건수 조회 | `int`, `long` |
 | `exists`, `check` | 존재 여부 | `boolean` |
 | `update` | 수정 | `int` |
-| `insert`, `create` | 등록 | `int` |
-| `delete`, `remove` | 삭제 | `int` |
+| `insert` | 등록 | `int` |
+| `delete` | 삭제 | `int` |
 
 ### 동적 SQL 패턴
 - `WHERE 1=1` 패턴으로 조건 조합 안전하게 처리

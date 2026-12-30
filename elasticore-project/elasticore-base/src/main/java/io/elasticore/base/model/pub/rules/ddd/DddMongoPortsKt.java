@@ -237,13 +237,13 @@ final class DddMongoPortsKt {
                         keyType);
 
         // ---- what save and read do underneath
-        boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
+        boolean objectVersion = version != null;
         b.add("")
                 .add("/** New: never written - %s. */", DddMyBatisPorts.isNewSays(e, version))
                 .add("private fun isNew(%s: %s): Boolean {", var, root);
         if (objectVersion) {
             b.add("    return %s == null", syntax.getter(var, version.name()));
-        } else if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) {
+        } else if (MyBatisSql.generatedKey(pk)) {
             b.add("    return %s == null", syntax.getter(var, pk.name()));
         } else {
             b.add("    val key = %s", syntax.getter(var, pk.name()))

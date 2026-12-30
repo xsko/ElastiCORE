@@ -41,6 +41,25 @@ class HttpServiceProxyFactoryTest {
         SearchResponse searchUsers(String query, Integer page, Integer size);
     }
 
+    static class Paged {
+        static final String KIND = "paged";
+        Integer page = 2;
+        String name = "of the parent";
+    }
+
+    static class UserSearch extends Paged {
+        String name = "kim";
+        String NAME = "KIM";
+        String none;
+    }
+
+    @Test
+    @DisplayName("the query string holds the inherited fields, and no constant")
+    void theQueryStringHoldsTheInheritedFields() throws Exception {
+        assertThat(HttpServiceProxyFactory.toQueryString(new UserSearch()).split("&"))
+                .containsExactlyInAnyOrder("name=kim", "NAME=KIM", "page=2");
+    }
+
     // Test DTO classes
     record UserRequest(String name, String email) {}
     record UserResponse(String id, String name, String email) {}
@@ -60,8 +79,7 @@ class HttpServiceProxyFactoryTest {
     void setUp() {
         // Basic environment setup
         lenient().when(environment.getProperty("testService.url")).thenReturn("http://api.test.com");
-        lenient().when(environment.getProperty("testService.authKey", ""))
-                .thenReturn("test-auth-token");
+        lenient().when(environment.getProperty("testService.authKey")).thenReturn("test-auth-token");
 
         ExternalService externalService = TestServiceImpl.class.getAnnotation(ExternalService.class);
         testService = HttpServiceProxyFactory.createService(
@@ -188,8 +206,7 @@ class HttpServiceProxyFactoryTest {
     void shouldHandleNoAuthKey() {
         try (MockedStatic<HttpApiClient> mockedHttpClient = mockStatic(HttpApiClient.class)) {
             // given
-            when(environment.getProperty("testService.authKey", ""))
-                    .thenReturn("");
+            when(environment.getProperty("testService.authKey")).thenReturn("");
             UserResponse expectedResponse = new UserResponse("user123", "John Doe", "john@test.com");
             ResponseEntity<UserResponse> responseEntity = ResponseEntity.ok(expectedResponse);
 

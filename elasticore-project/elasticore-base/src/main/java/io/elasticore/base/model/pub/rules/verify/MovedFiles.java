@@ -92,6 +92,7 @@ final class MovedFiles {
      * @param always whether a file at this path is the generator's, with no stamp to say so
      */
     void bring(String key, File file, String domain, Predicate<String> stays, boolean always) throws IOException {
+        if (inAnotherCase(key, file, always)) return;
         int src = ("/" + key).indexOf("/src/");
         if (src < 0) return;
         String rest = key.substring(src);
@@ -114,6 +115,28 @@ final class MovedFiles {
             m.paths.add(rest);
             return;
         }
+    }
+
+    /**
+     * Where a disk keeps one file for two cases (Windows, macOS), an entity renamed from Bomitem to BomItem finds the
+     * file of its old name in its place: the same file, which takes the new name and keeps its base. Left alone, it
+     * was somebody else's to the one that writes, and no longer used to the one that removes.
+     */
+    private boolean inAnotherCase(String key, File file, boolean always) throws IOException {
+        if (!file.isFile()) return false;
+        String name = file.toPath().toRealPath().getFileName().toString();
+        if (name.equals(file.getName()) || !name.equalsIgnoreCase(file.getName())) return false;
+        String was = key.substring(0, key.length() - file.getName().length()) + name;
+        boolean known = cache != null && cache.get(was) != null;
+        if (!known && !always && !generated(file)) return false;
+        if (!dry) {
+            // In two steps: to one file system or another, the two names are the same one.
+            File aside = new File(file.getParentFile(), name + ".renamed");
+            move(file, aside);
+            move(aside, file);
+        }
+        if (known) cache.rename(was, key);
+        return true;
     }
 
     /**

@@ -16,6 +16,11 @@ public final class HttpQuery {
     private HttpQuery() {
     }
 
+    /** A date, an enum or a UUID as the port runtime puts it into a path or a query: its JSON text. Null stays null. */
+    public static String text(Object value) {
+        return value == null ? null : HttpCodecs.text(value);
+    }
+
     public static MultiValueMap<String, String> of(Object... sources) {
         MultiValueMap<String, String> query = new LinkedMultiValueMap<String, String>();
         if (sources == null) return query;

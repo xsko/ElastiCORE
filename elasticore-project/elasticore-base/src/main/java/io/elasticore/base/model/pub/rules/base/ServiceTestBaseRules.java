@@ -219,7 +219,7 @@ public class ServiceTestBaseRules implements CodeRules {
     private String keySample(SourceCode c, FieldSpec pk) {
         String value = sampleValue(c, pk);
         if (value != null && !"null".equals(value)) return value;
-        String type = RuleText.simpleName(pk.typeName()).toLowerCase();
+        String type = RuleText.simpleName(pk.typeName()).toLowerCase(java.util.Locale.ROOT);
         if ("long".equals(type)) return "1L";
         if ("integer".equals(type) || "int".equals(type)) return "1";
         // The Java test is the 2.x one, which hands no such value on.
@@ -286,7 +286,7 @@ public class ServiceTestBaseRules implements CodeRules {
         if (!f.isBaseType()) return null;
         if ((f.hasDsl("id") || f.hasDsl("pk")) && f.hasDsl("genid")) return null;
 
-        String type = RuleText.simpleName(f.typeName()).toLowerCase();
+        String type = RuleText.simpleName(f.typeName()).toLowerCase(java.util.Locale.ROOT);
         String name = RuleText.capital(f.name());
 
         if ("string".equals(type)) {
@@ -338,12 +338,12 @@ public class ServiceTestBaseRules implements CodeRules {
 
     /** A string reads better when it looks like what the field holds. */
     private String stringSample(String name) {
-        String lower = name.toLowerCase();
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
         if (lower.contains("phone")) return "\"010-1234-5678\"";
         if (lower.contains("email")) return "\"test@example.com\"";
         if (lower.contains("name")) return String.format("\"Sample%s\"", name);
         if (lower.contains("no") || lower.contains("contract")) {
-            return String.format("\"%s001\"", name.toUpperCase());
+            return String.format("\"%s001\"", name.toUpperCase(java.util.Locale.ROOT));
         }
         return String.format("\"Sample%s\"", name);
     }

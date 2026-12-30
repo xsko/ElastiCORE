@@ -418,18 +418,19 @@ public class ServiceTestPublisher extends SrcFilePublisher {
         if (field.isPrimaryKey() && field.hasAnnotation("genid")) {
             return null; // Don't set auto-generated IDs
         }
-        
-        switch (fieldType.toLowerCase()) {
+
+        switch (fieldType.toLowerCase(java.util.Locale.ROOT)) {
             case "string":
                 // Special handling for specific field names
-                if (fieldName.toLowerCase().contains("phone")) {
+                if (fieldName.toLowerCase(java.util.Locale.ROOT).contains("phone")) {
                     return "\"010-1234-5678\"";
-                } else if (fieldName.toLowerCase().contains("email")) {
+                } else if (fieldName.toLowerCase(java.util.Locale.ROOT).contains("email")) {
                     return "\"test@example.com\"";
-                } else if (fieldName.toLowerCase().contains("name")) {
+                } else if (fieldName.toLowerCase(java.util.Locale.ROOT).contains("name")) {
                     return "\"Sample" + fieldName + "\"";
-                } else if (fieldName.toLowerCase().contains("no") || fieldName.toLowerCase().contains("contract")) {
-                    return "\"" + fieldName.toUpperCase() + "001\"";
+                } else if (fieldName.toLowerCase(java.util.Locale.ROOT).contains("no")
+                        || fieldName.toLowerCase(java.util.Locale.ROOT).contains("contract")) {
+                    return "\"" + fieldName.toUpperCase(java.util.Locale.ROOT) + "001\"";
                 } else {
                     return "\"Sample" + fieldName + "\"";
                 }

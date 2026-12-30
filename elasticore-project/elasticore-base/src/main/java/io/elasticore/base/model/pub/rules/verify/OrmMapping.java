@@ -1105,7 +1105,10 @@ final class OrmMapping {
             if (rel != null && rel.arg("cascade") != null) {
                 body.append(inner).append("<cascade>\n");
                 for (Object c : list(rel.arg("cascade"))) {
-                    body.append(inner).append("    <cascade-").append(enumConstant(c).toLowerCase()).append("/>\n");
+                    body.append(inner)
+                            .append("    <cascade-")
+                            .append(enumConstant(c).toLowerCase(java.util.Locale.ROOT))
+                            .append("/>\n");
                 }
                 body.append(inner).append("</cascade>\n");
             }

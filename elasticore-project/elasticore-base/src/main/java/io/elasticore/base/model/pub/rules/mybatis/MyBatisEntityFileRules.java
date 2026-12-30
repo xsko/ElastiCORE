@@ -29,6 +29,7 @@ public class MyBatisEntityFileRules implements CodeRules {
         ctx(e).ensureClassAnnotation(AnnoCode.of("lombok.Getter"))
               .ensureClassAnnotation(AnnoCode.of("lombok.Setter"))
               .ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
+        io.elasticore.base.model.pub.rules.base.FieldAccess.answerable(e, ctx(e));
     }
 
     /** Whether a type belongs to a persistence API that MyBatis code does not have. */

@@ -340,6 +340,20 @@ public class DddStateRules implements CodeRules {
         return out;
     }
 
+    /** Two commands at once both read the state before either writes: only a version refuses the second. */
+    public static void sayUnversioned(EntitySpec e) {
+        String moves = null;
+        for (EntitySpec.StateMachine m : e.stateMachines()) {
+            if (e.lifecycleProblem(m) == null && !m.moves().isEmpty() && moves == null) moves = m.field();
+        }
+        if (moves == null) return;
+        for (FieldSpec f : e.allFields()) if (f.version()) return;
+        SourceCode.dslWarnOnce(String.format(
+                "[%s] %s states.%s: %s has no version, so two commands given at once may both pass, and the last one"
+                        + " stays - a field such as version: long @jpa:Version refuses the second (409)",
+                e.domainClassName(), e.getName(), moves, e.getName()));
+    }
+
     /** The annotations of a field a move never fills from a parameter, in the order they are named. */
     private static final String[] SECRET = {"password", "writeonly", "nooutput"};
 

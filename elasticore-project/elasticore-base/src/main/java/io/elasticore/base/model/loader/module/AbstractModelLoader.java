@@ -4,6 +4,7 @@ import io.elasticore.base.model.ConstantParam;
 import io.elasticore.base.model.MetaInfo;
 import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.core.Items;
+import io.elasticore.base.model.entity.BaseFieldType;
 import io.elasticore.base.model.entity.Entity;
 import io.elasticore.base.model.entity.EntityAnnotation;
 import io.elasticore.base.model.entity.Field;
@@ -70,6 +71,13 @@ public class AbstractModelLoader implements ConstantParam {
 
             if (entityName != null && !isValidFieldName(f.getName())) {
                 ConsoleLog.storeLog("FIELD_NM_ERR", entityName + "." + fieldNm);
+                // The 2.x generator stops on it; the 3.0 code has a class that does not compile.
+                if (BaseFieldType.ruleEngineTypes() && !javax.lang.model.SourceVersion.isIdentifier(f.getName())) {
+                    storeOnce(Collections.singletonList(String.format(
+                            "[%s] %s.%s: %s is no name of a field in Java or Kotlin, and its code does not compile -"
+                                    + " letters, digits and _ alone, a letter first; @db(%s) names the column",
+                            domainOfTheWarning(), entityName, fieldNm, f.getName(), f.getName())));
+                }
             }
 
             // DSL validation: check for common field definition mistakes
@@ -117,6 +125,7 @@ public class AbstractModelLoader implements ConstantParam {
         if (!AnnotationWords.teamRules(config)) {
             warnings.addAll(AnnotationWords.warnings(domain, where, (String) line, AnnotationWords.declared(config)));
         }
+        warnings.addAll(AnnotationValues.warnings(domain, where, (String) line));
         storeOnce(warnings);
     }
 
@@ -552,6 +561,37 @@ public class AbstractModelLoader implements ConstantParam {
         return null;
     }
 
+    /**
+     * The line with a blank before each {@code @env:} and after its name: written against the type,
+     * {@code string(20)@env:maskphone}, it was no word of its own and nothing was written for it.
+     */
+    static String envApart(String line) {
+        StringBuilder out = new StringBuilder();
+        int depth = 0;
+        char quote = 0;
+        boolean env = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (Character.isWhitespace(c)) {
+                env = false;
+            } else if (c == '@' && depth <= 0) {
+                boolean starts = line.startsWith("@env:", i);
+                if ((starts || env) && i > 0 && !Character.isWhitespace(line.charAt(i - 1))) out.append(' ');
+                env = starts;
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
     private String replaceEnvVariables(String input) {
 
         if(modelLoaderContext==null)
@@ -559,7 +599,8 @@ public class AbstractModelLoader implements ConstantParam {
 
 
         StringBuilder result = new StringBuilder();
-        String[] tokens = input.split(" ");
+        // The 2.x generator reads the line as it always did.
+        String[] tokens = (BaseFieldType.ruleEngineTypes() ? envApart(input) : input).split(" ", 0);
 
         for (String token : tokens) {
             if (token.startsWith("@env:")) {
@@ -689,6 +730,7 @@ public class AbstractModelLoader implements ConstantParam {
                 annotation = Annotation.create(annotationName);
 
             }
+            if (BaseFieldType.ruleEngineTypes()) annotation = AnnotationValues.canonical(annotation);
             Annotation preAnnot = annotationMap.get(annotation.getName());
             if(preAnnot!=null) {
                 preAnnot.getSiblings().add(annotation);
@@ -836,7 +878,7 @@ public class AbstractModelLoader implements ConstantParam {
             if(!StringUtils.hasKey(annotationMap, EntityAnnotation.SEARCH)) {
 
                 annotationMap.put(EntityAnnotation.AUTOSEARCH, Annotation.create(EntityAnnotation.AUTOSEARCH));
-                String typeNm = type.toLowerCase();
+                String typeNm = type.toLowerCase(java.util.Locale.ROOT);
 
                 if(metaInfo.hasMetaAnnotation(EntityAnnotation.SEARCH)) {
 

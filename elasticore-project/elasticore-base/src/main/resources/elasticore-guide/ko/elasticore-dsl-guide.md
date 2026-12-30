@@ -66,7 +66,7 @@ unitCost:  money(10.2)!  @min(0.01, 'price must be positive')  @terms(price, 가
 | 지울 수 있는 상태 | 같은 `states:` 안의 한 줄 | `delete: CANCELLED` |
 | 업무 지표 | `이름: 식 @표시 -- 설명` 한 줄 | `revenue: sum(PurchaseOrder.total) where status != CANCELLED @terms(sales, 매출액) -- 매출 ...` |
 | 권한·소유 | `meta:` 줄의 표시 | `@owner(customerId) @access(read=owner, create=user, cancel=owner)` |
-| 다른 컨텍스트의 이벤트 | `컨텍스트:루트이벤트` | `on: [shop:OrderPlaced]` (다른 도메인의 타입은 단순 이름: `Product`; `shop:Product` 는 두 도메인이 같은 이름을 선언했을 때만) |
+| 다른 컨텍스트의 타입 | 단순 이름 | `product: Product` (`shop:Product` 는 두 도메인이 같은 이름을 선언했을 때만) |
 
 DSL 이 잘못되면 생성기가 **한 문장으로** 무엇이 틀렸고 어떻게 고치는지 말합니다
 (`... names SHIPED, which OrderStatus does not have (it has PLACED, SHIPPED, CANCELLED)`). 사람이든 AI 든 그 문장을
@@ -471,6 +471,8 @@ entity:
 - **상태 이름은 어디서 오나**: 그 필드의 타입인 enum 의 **상수 이름**(`PLACED`)입니다.
   DB/JSON 코드값(`PLC`)이 아닙니다. enum 에 없는 이름을 쓰면 빌드 경고가 나고 생명주기 전체가 빠집니다
   (아래 "빌드 경고" 표).
+- **엔티티에 버전을 두세요**: 같은 순간에 보낸 두 명령은 둘 다 `PLACED` 를 읽으므로 `ship` 과 `cancel` 이 함께 통과하고 나중 것이 남을 수 있습니다.
+  `version: long @jpa:Version` 필드가 있으면 모든 저장소에서 두 번째 명령을 409 로 거절합니다. 없으면 빌드가 알려 줍니다.
 - **`initial` 말고 나머지 키는 모두 명령**입니다. `ship:` 이라고 쓰면 `ship()` 명령과
   `POST /api/.../{id}/ship` 이 생깁니다. `commands:` 에 따로 적지 않아도 됩니다
   (명령에 파라미터가 필요할 때만 `commands:` 에 같은 이름으로 적습니다).
@@ -793,7 +795,7 @@ Device:
 | `checkDeletable(entity)` | `delete:` - id 로, 키로(`POST /delete`), 검색으로 지우기 전에 409 `state.Device.status.delete`: 검색이 찾은 행은 하나라도 지우기 전에 모두 검사 |
 | DTO 의 `status`, `approvedAt` | **읽기 전용**: 생성·수정 요청이 보내도 그대로 남습니다 (`@JsonProperty(READ_ONLY)`, 매퍼도 쓰지 않음). 그래서 어떤 수정도 이동을 건너뛰지 못합니다 |
 | TypeScript `canApprove(dto)`, `approve(deviceId)`, `canDelete(dto)` | ddd 와 같음; `DeviceFields` 에서 stamp 와 상태는 `readOnly: true` |
-| `GET /schema/info` (`schemaInfo: model`) | `actions.operations` 에 `approve` 와 `delete` 가 `["state"]` 로, ddd 와 같이 |
+| `GET /schema/info` (`schemaInfo: model`) | `actions` 에 `approve` 와 `delete` 가 `["state"]` 로, ddd 와 같이 |
 
 생성 결과 (`DeviceCoreService`, JPA Java):
 
@@ -969,7 +971,7 @@ Ossie 의 DataType 은 10개뿐입니다: `String`, `Integer`, `Decimal`, `Float
 - `datetime` 의 JSON 은 ISO 형식(`T`)이 아니라 `yyyy-MM-dd HH:mm:ss` 입니다 (ElastiCORE DTO 규약).
 - **한 필드에 값 여러 개 (JPA)**: `string[]` 과 `int[]` 는 컨버터를 붙여 텍스트 컬럼 하나에 저장합니다:
   `@jpa:Convert(converter=io.elasticore.springboot3.util.StringArrayConverter.class)` (`IntegerArrayConverter`, Kotlin 은 `::class`). 컨버터가 없으면 Hibernate 가 배열 컬럼을 만드는데,
-  생성된 스키마에는 그 컬럼이 없고 빌드가 알려 줍니다. `List<string>` 도 그런 컬럼에 저장되고 응답에 실립니다(3.1.0). 배열에는 길이를 적지 않습니다. MyBatis 에서는 빌드가 멈춥니다.
+  생성된 스키마에는 그 컬럼이 없고 빌드가 알려 줍니다. `List<string>` 도 그런 컬럼에 저장되고 응답에 실립니다(3.1.0). 배열에는 길이를 적지 않습니다. 문자열에 든 `|` 도 그대로 보존합니다(3.1.0). 저장 형식은 env 가이드 4장의 "배열 컨버터"를 보세요. MyBatis 에서는 빌드가 멈춥니다.
 - **표에 없는 타입은 쓰지 않습니다.** 같은 뜻을 이미 표의 타입이 말합니다: `short`·`byte` 는 `int`, `char` 는 `string(1)`,
   `OffsetDateTime`·`ZonedDateTime` 은 `timestamp`, UUID 키는 `string @id @genid` (길이를 주지 않으면 `UUID.randomUUID()`).
 - **타입의 괄호와 `!`**: 길이는 0 보다 큰 정수(`string(30)`), 정밀도와 소수 자릿수는 `p.s` 나 `p,s`(`decimal(10.2)`, `money(14,2)`), `!` 는 맨 뒤(`string(30)!`)이며, 그 사이에 공백을 두지 않습니다(`decimal(10,2)`). 3.0 코드(`elcore3`, `elcoreValidate -Pstrict` 는 실패)에서 그 밖의 형태는 필드를 짚는 DSL 경고입니다 - shift 를 누른 채 `1` 을 친 `string(!00)` 은 값을 하나도 받지 못하는 길이 0 의 필수 문자열로 읽혔습니다: `[shop] Product.memo: string(!00) - a ! inside the type is read as "required" and taken out; write it last, as in string(30)!`.
@@ -1309,7 +1311,7 @@ port:
 |------|------|
 | `dbms` | 데이터베이스 직접 연동 (Native SQL) |
 | `http` | HTTP REST API 연동 |
-| `grpc` | gRPC 서비스 연동 |
+| `proto` | gRPC 서비스 연동 |
 
 상세 문법 및 예시: `elasticore-dsl-port-guide.md` 참조
 

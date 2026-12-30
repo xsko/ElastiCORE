@@ -162,8 +162,8 @@ public class InitializationHelper {
                 ConsoleLog.printWarn("Base package cannot be empty");
                 return false;
             }
-            
-            domainName = domainName.trim().toLowerCase();
+
+            domainName = domainName.trim().toLowerCase(java.util.Locale.ROOT);
             basePackage = basePackage.trim();
             
             // Validate domain name
@@ -215,8 +215,8 @@ public class InitializationHelper {
     private boolean confirmInitialization() {
         while (true) {
             System.out.print("Would you like to create a new domain environment? [Y/N]: ");
-            String input = scanner.nextLine().trim().toLowerCase();
-            
+            String input = scanner.nextLine().trim().toLowerCase(java.util.Locale.ROOT);
+
             if (input.equals("y") || input.equals("yes")) {
                 return true;
             } else if (input.equals("n") || input.equals("no")) {
@@ -234,8 +234,8 @@ public class InitializationHelper {
         
         while (true) {
             System.out.print("Enter domain name (e.g., crm, custom): ");
-            String domain = scanner.nextLine().trim().toLowerCase();
-            
+            String domain = scanner.nextLine().trim().toLowerCase(java.util.Locale.ROOT);
+
             if (domain.isEmpty()) {
                 System.out.println("Domain name cannot be empty. Please try again.");
                 continue;
@@ -312,7 +312,7 @@ public class InitializationHelper {
         System.out.println();
         while (true) {
             System.out.print("Language - [J]ava or [K]otlin? [default J]: ");
-            String input = scanner.nextLine().trim().toLowerCase();
+            String input = scanner.nextLine().trim().toLowerCase(java.util.Locale.ROOT);
             if (input.isEmpty() || input.equals("j") || input.equals("java")) {
                 return false;
             } else if (input.equals("k") || input.equals("kotlin")) {
@@ -326,8 +326,8 @@ public class InitializationHelper {
         System.out.println();
         while (true) {
             System.out.print("Generate sample entity and enumeration? [Y/N]: ");
-            String input = scanner.nextLine().trim().toLowerCase();
-            
+            String input = scanner.nextLine().trim().toLowerCase(java.util.Locale.ROOT);
+
             if (input.equals("y") || input.equals("yes")) {
                 return true;
             } else if (input.equals("n") || input.equals("no")) {

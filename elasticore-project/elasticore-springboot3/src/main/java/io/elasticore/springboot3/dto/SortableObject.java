@@ -68,10 +68,8 @@ public interface SortableObject {
         String sortCol = getSortColumn();
         if(sortCol !=null && !sortCol.isEmpty()) {
             sortTxt = sortCol;
-            if(getSortAscending())
-                sortTxt=sortTxt+"+";
-            else
-                sortTxt=sortTxt+"-";
+            // A direction that is not given is ascending.
+            sortTxt = sortTxt + (Boolean.FALSE.equals(getSortAscending()) ? "-" : "+");
         }
 
         if (sortTxt == null || sortTxt.isEmpty()) return null;

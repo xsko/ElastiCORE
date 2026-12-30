@@ -104,6 +104,29 @@ public class SpringBoot4Test {
         assertFalse(out.contains("com.fasterxml.jackson.databind"), out);
     }
 
+    /** Without the application's mapper an event's dates are the ISO text Spring Boot's mapper writes, not numbers. */
+    @Test
+    public void theOutboxRecordersOwnMapperWritesDatesAsText() {
+        System.setProperty(RulesConfig.PROP_SPRING_BOOT, "3");
+        DomainSpec d = new DomainSpec("erp", "Erp");
+        d.pkg("service", "com.acme.erp.application");
+        String java = RuleCatalog.standard()
+                .engineFor("ddd-springboot")
+                .templateSet(SourceCode.TemplateSet.V3)
+                .run(d, "outboxRecorder")
+                .render();
+        String kotlin = RuleCatalog.standard()
+                .engineFor("hexagonal-springboot-kt")
+                .templateSet(SourceCode.TemplateSet.KOTLIN)
+                .run(d, "outboxRecorder")
+                .render();
+        for (String out : new String[] {java, kotlin}) {
+            assertTrue(out.contains("import com.fasterxml.jackson.databind.SerializationFeature"), out);
+            assertTrue(out.contains(".disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)"), out);
+            assertTrue(out.contains(".disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)"), out);
+        }
+    }
+
     /**
      * Spring Data 4 declares Specification with JSpecify: Kotlin needs the
      * entity type parameter non-null, and Page.map a function that returns a

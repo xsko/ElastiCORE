@@ -182,6 +182,35 @@ public class ValuePartSearchTest {
         }
     }
 
+    /** A bare @search is a pattern of a text alone: setSpec takes a String, and the mapper did not compile. */
+    @Test
+    public void aBareSearchOfWhatIsNoTextIsAnEquality() throws Exception {
+        String model = String.join(
+                "\n",
+                "enumeration:",
+                "  BillState:",
+                "    fields:",
+                "      code: string(10)",
+                "    enum:",
+                "      OPEN: open",
+                "entity:",
+                "  Bill:",
+                "    meta: entity @expose",
+                "    fields:",
+                "      billId: long @id @sequence",
+                "      state: BillState @search",
+                "      qty: int @search",
+                "      name: string(40) @search",
+                "");
+        try (GeneratedProject p = GeneratedProject.compatible(model)) {
+            String mapper = p.file("CrmMapper");
+            has(mapper, "BillState state = searchDTO.getState();", "2.x");
+            has(mapper, "c.equal(r.get(\"state\"),state)", "2.x");
+            has(mapper, "c.equal(r.get(\"qty\"),qty)", "2.x");
+            has(mapper, "sp=setSpec(sp, \"name\", searchDTO.getName());", "2.x");
+        }
+    }
+
     @Test
     @DisplayName("the 2.x-compatible output writes what 2.x writes")
     public void compatible() throws Exception {

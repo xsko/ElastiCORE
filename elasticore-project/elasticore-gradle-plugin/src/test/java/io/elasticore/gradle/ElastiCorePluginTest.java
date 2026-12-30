@@ -582,6 +582,20 @@ public class ElastiCorePluginTest {
         assertTrue(!reported.contains("app-admin"), reported);
     }
 
+    /** kapt and KSP read the Kotlin sources before compileKotlin does, and the sources jar packs them. */
+    @Test
+    public void whatReadsTheSourcesComesAfterGeneration() throws IOException {
+        writeSettings("single");
+        // Named as the Kotlin plugins name them.
+        writeBuild("plugins { id 'io.elasticore'; id 'java' }\njava { withSourcesJar() }\n"
+                + "['kaptGenerateStubsKotlin', 'kspKotlin'].each { tasks.register(it) }");
+        for (String task : new String[] {"kaptGenerateStubsKotlin", "kspKotlin", "sourcesJar"}) {
+            String output = run(task, "--dry-run").getOutput();
+            assertTrue(output.contains(":elcore3 SKIPPED"), output);
+            assertTrue(output.indexOf(":elcore3 SKIPPED") < output.indexOf(":" + task + " SKIPPED"), output);
+        }
+    }
+
     @Test
     @DisplayName("compilation waits for generation - the rule engine, by default")
     public void compileDependsOnGeneration() throws IOException {
@@ -820,6 +834,38 @@ public class ElastiCorePluginTest {
     }
 
     @Test
+    @DisplayName("graphql: in a module's blueprint wires the schema writer of the modules")
+    public void theGraphQlOfAModuleIsWritten() throws IOException {
+        writeSettings("multi", "core", "web");
+        writeBuild(
+                "plugins { id 'io.elasticore' }",
+                // The generator is not what is asked here.
+                "elasticore { generateBeforeCompile = false }");
+        for (String module : new String[] {"core", "web"}) write(module + "/build.gradle", "plugins { id 'java' }\n");
+        write(
+                "core/src/main/resources/blueprint/shop/env.yml",
+                "elasticore:\n  config:\n    domainName: shop\n  namespace:\n    dto:\n");
+        String none = run("processResources", "--dry-run").getOutput();
+        assertTrue(!none.contains(":elcoreGraphQl"), none);
+
+        write(
+                "core/src/main/resources/blueprint/shop/env.yml",
+                "elasticore:\n  config:\n    domainName: shop\n    graphql:\n      enable: true\n");
+        // The controllers may be put into another module by the namespace: each has the task, and one without any skips
+        // it.
+        String both = run("processResources").getOutput();
+        assertTrue(both.contains(":core:elcoreGraphQl SKIPPED") && both.contains(":web:elcoreGraphQl SKIPPED"), both);
+
+        // One with a controller runs it - and here finds no runtime library to run it with.
+        write("web/src/main/java/a/ShopGraphQlController.java", "package a;\n\nclass ShopGraphQlController {}\n");
+        String refused = runAndFail("processResources", "--continue").getOutput();
+        assertTrue(
+                refused.contains(":web:elcoreGraphQl FAILED") && refused.contains(":core:elcoreGraphQl SKIPPED"),
+                refused);
+        assertTrue(refused.contains("GraphQlSchemaWriter"), refused);
+    }
+
+    @Test
     @DisplayName("2.x's code cannot be asked of a hexagon, and an unknown output is refused")
     public void outputV2RefusesWhatOnlyTheRuleEngineReads() throws IOException {
         writeSettings("single");
@@ -860,6 +906,9 @@ public class ElastiCorePluginTest {
         String off = run("compileJava", "--dry-run").getOutput();
         // Registered, never run by a build: the client went stale after every model change.
         assertTrue(!off.contains(":elcore3ts"), off);
+        // Named by hand, the client comes after the server's code in whichever order they are named.
+        String both = run("elcore3ts", "elcore3", "--dry-run").getOutput();
+        assertTrue(both.indexOf(":elcore3 SKIPPED") < both.indexOf(":elcore3ts SKIPPED"), both);
 
         writeBuild(
                 "plugins { id 'io.elasticore'; id 'java' }",

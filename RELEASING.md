@@ -45,8 +45,8 @@ each number as a number, so every 3.1 version sorts after every 3.0 one: `3.0.26
      release version. On `main`, first bring in the `release/3.0` sections it does not have yet, and delete the
      fragments they already hold (a change made on both lines has a fragment on each), so that the new section lists
      only what the line adds
-   - the English release notes, `docs/releases/{version}.md`: what the GitHub release shows. The history is written in
-     Korean, so the notes say in English what changed for a user - new features, changes, bug fixes - and the release
+   - the English release notes, `docs/releases/{version}.md`: what the GitHub release shows. The history is long
+     and internal, so the notes say what changed for a user - new features, changes, bug fixes - and the release
      links the history for the rest. The workflow refuses a tag without them
 3. Push the branch, open its pull request and merge it once CI passes. Then tag the commit the merge made on `main` -
    the pull request names it - and push the tag; the workflow refuses a tag whose commit is on no branch:

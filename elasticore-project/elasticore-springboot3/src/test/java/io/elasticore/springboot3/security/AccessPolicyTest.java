@@ -236,4 +236,15 @@ public class AccessPolicyTest {
         assertFalse(hasher.matches("s3cret", "plain-text"), "an unknown format never matches");
         assertTrue(new Pbkdf2PasswordHasher(2000).matches("s3cret", stored), "the stored count is the one used");
     }
+
+    /** OWASP's figure since 2023; a hash made with the count of before is as long, and still matches. */
+    @Test
+    void theCountOfADefaultHashAndTheOnesKeptBefore() {
+        PasswordHasher hasher = new Pbkdf2PasswordHasher();
+        String stored = hasher.hash("s3cret");
+        assertTrue(stored.startsWith("pbkdf2-sha256$600000$"), stored);
+        String before = new Pbkdf2PasswordHasher(310_000).hash("s3cret");
+        assertEquals(before.length(), stored.length());
+        assertTrue(hasher.matches("s3cret", before));
+    }
 }

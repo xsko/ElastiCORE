@@ -10,21 +10,24 @@ import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.env.Environment;
+import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.io.FileNotFoundException;
 import java.lang.reflect.*;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.temporal.Temporal;
+import java.time.temporal.TemporalAmount;
 import java.util.*;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * Factory class for creating dynamic proxy instances of HTTP service interfaces.
@@ -167,16 +170,17 @@ public class HttpServiceProxyFactory {
         private List<Map<String, String>> getHeaderMapList() {
             List<Map<String, String>> headerMapList = new ArrayList<>();
             Map<String, String> header = new HashMap<>();
-           //header.put("Cookie", "_ga="); // for SFA
+            // header.put("Cookie", "_ga="); // for SFA
 
-
-            String authKey = environment.getProperty(this.externalService.id() + ".authKey"
-                    , this.externalService.authKey());
+            String authKey = setting("authKey");
+            if (authKey == null) {
+                authKey = this.externalService.authKey();
+            }
             if(authKey!=null && authKey.length()>0) {
                 header.put("Authorization" ,authKey);
             }
 
-            String apiKey = environment.getProperty(  this.externalService.id() + ".apiKey", "");
+            String apiKey = setting("apiKey");
 
             if (apiKey != null && !apiKey.isEmpty()) {
                 String authorization = header.put("Authorization", "Bearer " + apiKey);
@@ -184,6 +188,11 @@ public class HttpServiceProxyFactory {
             headerMapList.add(header);
 
             return headerMapList;
+        }
+
+        /** This port's own setting, {id}.{name}; null when it is not set. */
+        private String setting(String name) {
+            return PortSettings.get(environment, this.externalService.id(), name);
         }
 
         /**
@@ -239,22 +248,43 @@ public class HttpServiceProxyFactory {
          */
         private int resolveTimeout(String name, int dslValue, int hardDefault) {
             // per-port runtime property (application.yml) - overridable without rebuild
-            Integer perPort = parseTimeoutProperty(this.externalService.id() + "." + name);
+            Integer perPort = parseTimeoutProperty(this.externalService.id(), name);
             // global runtime property (application.yml) - base for all ports
-            Integer global = parseTimeoutProperty("elasticore.http." + name);
+            Integer global = parseTimeoutProperty(ALL_PORTS, name);
             // Precedence: per-port property > DSL @timeout > global property > framework default
             return HttpTimeoutConfig.resolveTimeoutValue(perPort, dslValue, global, hardDefault);
         }
 
+        /** What the settings of all ports are under. */
+        private static final String ALL_PORTS = "elasticore.http";
+
         /**
-         * Reads and parses a port property as a non-negative integer, defaulting to 0
+         * The bytes an answer may have: {id}.max-in-memory-size, else elasticore.http.max-in-memory-size, else 16 MB.
+         * A size as Spring writes one (64MB); -1 is any number.
+         */
+        private int maxInMemorySize() {
+            for (String prefix : List.of(this.externalService.id(), ALL_PORTS)) {
+                String v = PortSettings.get(environment, prefix, "maxInMemorySize");
+                if (v == null || v.trim().isEmpty()) {
+                    continue;
+                }
+                try {
+                    return (int) Math.min(DataSize.parse(v.trim()).toBytes(), Integer.MAX_VALUE);
+                } catch (IllegalArgumentException e) {
+                    logger.warn("Invalid size property '{}.max-in-memory-size': '{}' (a size such as 64MB)", prefix, v);
+                }
+            }
+            return HttpApiClient.DEFAULT_MAX_IN_MEMORY_SIZE;
+        }
+
+        /**
+         * Reads and parses the proxy's port as a non-negative integer, defaulting to 0
          * when the property is absent, blank, or not a valid integer.
          *
-         * @param key the property key to read from the Spring Environment
          * @return the parsed port, or 0 when unset/invalid
          */
-        private int parsePort(String key) {
-            String v = environment.getProperty(key);
+        private int parseProxyPort() {
+            String v = setting("proxyPort");
             if (v == null || v.trim().isEmpty()) {
                 return 0;
             }
@@ -262,7 +292,10 @@ public class HttpServiceProxyFactory {
                 int parsed = Integer.parseInt(v.trim());
                 return parsed >= 0 ? parsed : 0;
             } catch (NumberFormatException e) {
-                logger.warn("Invalid port property '{}': '{}' (must be a non-negative integer)", key, v);
+                logger.warn(
+                        "Invalid port property '{}.proxyPort': '{}' (must be a non-negative integer)",
+                        this.externalService.id(),
+                        v);
                 return 0;
             }
         }
@@ -270,11 +303,12 @@ public class HttpServiceProxyFactory {
         /**
          * Reads and parses a timeout property as a non-negative integer (milliseconds).
          *
-         * @param key the property key to read from the Spring Environment
+         * @param prefix the port's id, or what the settings of all ports are under
+         * @param name the timeout's name
          * @return the parsed value, or null when absent/blank/invalid
          */
-        private Integer parseTimeoutProperty(String key) {
-            String v = environment.getProperty(key);
+        private Integer parseTimeoutProperty(String prefix, String name) {
+            String v = PortSettings.get(environment, prefix, name);
             if (v == null || v.trim().isEmpty()) {
                 return null;
             }
@@ -282,7 +316,11 @@ public class HttpServiceProxyFactory {
                 int parsed = Integer.parseInt(v.trim());
                 return parsed >= 0 ? parsed : null;
             } catch (NumberFormatException e) {
-                logger.warn("Invalid timeout property '{}': '{}' (must be a non-negative integer in ms)", key, v);
+                logger.warn(
+                        "Invalid timeout property '{}.{}': '{}' (must be a non-negative integer in ms)",
+                        prefix,
+                        name,
+                        v);
                 return null;
             }
         }
@@ -372,6 +410,9 @@ public class HttpServiceProxyFactory {
 
             Map<String, Object> pathParams = new HashMap<>();
             Map<String, Object> queryParams = new LinkedHashMap<>();
+            // Dates, enums and UUIDs the URL does not name: query values, but for the only thing a method sends.
+            Map<String, Object> texts = new LinkedHashMap<>();
+            boolean takesAnObject = false;
             Object mainReqObject = null;
             HttpAuthProvider authProvider = null;
 
@@ -428,8 +469,17 @@ public class HttpServiceProxyFactory {
                     } else if (arg == null && callUrl.contains("{" + paramName + "}")) {
                         // A value the URL names, not an object that was left out.
                         pathParams.put(paramName, null);
+                    } else if (isWrittenAsText(arg) && callUrl.contains("{" + paramName + "}")) {
+                        pathParams.put(paramName, HttpCodecs.text(arg));
+                    } else if (isWrittenAsText(arg) && !isMultipartWithContentTypes) {
+                        texts.put(paramName, arg);
+                    } else if (arg == null
+                            && isWrittenAsText(methodParams[i].getType())
+                            && !isMultipartWithContentTypes) {
+                        texts.put(paramName, null);
                     } else {
                         // Non-primitive parameter handling
+                        takesAnObject |= arg != null || !isSimple(methodParams[i].getType());
                         if (isMultipartWithContentTypes) {
                             // NEW: Collect into multipart parts for per-field content type support
                             multipartParts.put(paramName, arg);
@@ -450,6 +500,15 @@ public class HttpServiceProxyFactory {
                         }
                     }
                 }
+            }
+
+            if (!takesAnObject && texts.size() == 1 && !isMultipart && !HttpMethod.GET.equals(httpMethod)) {
+                // The one thing a POST has to send is its body, as it always was.
+                mainReqObject = texts.values().iterator().next();
+            } else {
+                texts.forEach((name, value) -> {
+                    if (value != null) queryParams.put(name, HttpCodecs.text(value));
+                });
             }
 
             // Build MultipartRequest if applicable
@@ -505,6 +564,13 @@ public class HttpServiceProxyFactory {
             HttpTransformer httpTransformer = null;
 
             String httpTransformFactoryBeanId = this.externalService.id() + ".httpTransformerFactory";
+            // The name its guide and its Javadoc gave for long.
+            String documented = this.externalService.id() + ".httpTransformFactory";
+            if (beans() != null
+                    && !beans().containsBean(httpTransformFactoryBeanId)
+                    && beans().containsBean(documented)) {
+                httpTransformFactoryBeanId = documented;
+            }
             try {
                 HttpTransformerFactory httpTransformerFactory = beans() == null ? null : (HttpTransformerFactory) beans().getBean(httpTransformFactoryBeanId);
                 if(httpTransformerFactory!=null) {
@@ -530,11 +596,9 @@ public class HttpServiceProxyFactory {
                 }
             };
 
-
-            boolean ignoreSSL = Boolean.parseBoolean(
-                environment.getProperty(this.externalService.id() + ".ignoreSSL", "false"));
-            String proxyHost = environment.getProperty(this.externalService.id() + ".proxyHost");
-            int proxyPort = parsePort(this.externalService.id() + ".proxyPort");
+            boolean ignoreSSL = Boolean.parseBoolean(setting("ignoreSSL"));
+            String proxyHost = setting("proxyHost");
+            int proxyPort = parseProxyPort();
 
             HttpTimeoutConfig timeout = resolveTimeoutConfig();
 
@@ -542,7 +606,10 @@ public class HttpServiceProxyFactory {
                 // Check if this is a MultipartRequest - use RestTemplate for proper Content-Length handling
                 if (mainReqObject instanceof MultipartRequest) {
                     MultipartRequest multipartRequest = (MultipartRequest) mainReqObject;
-                    logger.debug("[MULTIPART] Using RestTemplate for MultipartRequest: {}{}", svrUrl, callUrl);
+                    logger.debug(
+                            "[MULTIPART] Using RestTemplate for MultipartRequest: {}{}",
+                            svrUrl,
+                            HttpApiClient.withQueryMasked(callUrl));
 
                     // Apply auth provider if present
                     if (authProvider != null) {
@@ -604,7 +671,17 @@ public class HttpServiceProxyFactory {
                                 proxyHost,
                                 proxyPort,
                                 timeout,
-                                codecs)
+                                codecs.reading(maxInMemorySize()))
+                        .onErrorMap(
+                                ex -> ex instanceof DataBufferLimitException
+                                        || ex.getCause() instanceof DataBufferLimitException,
+                                ex -> new IllegalStateException(
+                                        String.format(
+                                                "%s.%s: the answer is larger than a port reads. Raise"
+                                                        + " elasticore.http.max-in-memory-size, or"
+                                                        + " %s.max-in-memory-size for this port.",
+                                                externalService.id(), method.getName(), externalService.id()),
+                                        ex))
                         .onErrorMap(WebClientResponseException.class, ex -> {
                             String errorDetail = String.format(
                                     "HTTP Error [%s %s] - Status: %s, Body: %s",
@@ -641,9 +718,10 @@ public class HttpServiceProxyFactory {
          * @return true if the object is a primitive type, wrapper, or string
          */
         private boolean isPrimitiveOrWrapper(Object obj) {
-            if (obj == null) return false;
-            Class<?> clazz = obj.getClass();
+            return obj != null && isSimple(obj.getClass());
+        }
 
+        private static boolean isSimple(Class<?> clazz) {
             if (clazz.isArray()) {
                 Class<?> componentType = clazz.getComponentType();
                 return componentType.isPrimitive()
@@ -660,7 +738,18 @@ public class HttpServiceProxyFactory {
                     || clazz == Character.class;
         }
 
+        /** One value that has a class of its own and is no object with fields: a date or time, an enum, a UUID. */
+        private static boolean isWrittenAsText(Object value) {
+            return value != null && isWrittenAsText(value.getClass());
+        }
 
+        private static boolean isWrittenAsText(Class<?> type) {
+            return Temporal.class.isAssignableFrom(type)
+                    || TemporalAmount.class.isAssignableFrom(type)
+                    || Date.class.isAssignableFrom(type)
+                    || Enum.class.isAssignableFrom(type)
+                    || type == UUID.class;
+        }
 
         public Object invoke_old(Object proxy, Method method, Object[] args) throws Throwable {
 
@@ -710,8 +799,7 @@ public class HttpServiceProxyFactory {
                 }
             }
 
-
-            if (orgList.size() > 1) {
+            if (orgList.size() > 1 && orgList.get(1) != null) {
                 String params = toQueryString(orgList.get(1));
                 if (callUrl.indexOf("?") > 0) {
                     callUrl = callUrl + "&" + params;
@@ -740,22 +828,21 @@ public class HttpServiceProxyFactory {
 
     /**
      * Converts an object to a URL query string by extracting field values.
-     * Uses reflection to access all declared fields and URL-encodes the values.
-     * 
+     * Uses reflection to access all fields, the inherited ones among them, and URL-encodes the values.
+     *
      * @param input the object to convert to query string
      * @return the URL-encoded query string
      * @throws Exception if reflection or encoding fails
      */
     public static String toQueryString(Object input) throws Exception {
-        return Stream.of(input.getClass().getDeclaredFields())
-                .peek(field -> field.setAccessible(true))
+        return io.elasticore.springboot3.util.ReflectUtils.fieldsOf(input.getClass()).stream()
                 .map(field -> {
                     try {
                         String name = field.getName();
                         Object value = field.get(input);
                         if (value != null) {
-                            return URLEncoder.encode(name, StandardCharsets.UTF_8.name()) + "=" +
-                                    URLEncoder.encode(value.toString(), StandardCharsets.UTF_8.name());
+                            return URLEncoder.encode(name, StandardCharsets.UTF_8) + "="
+                                    + URLEncoder.encode(value.toString(), StandardCharsets.UTF_8);
                         }
                     } catch (Exception e) {
                         throw new RuntimeException(e);

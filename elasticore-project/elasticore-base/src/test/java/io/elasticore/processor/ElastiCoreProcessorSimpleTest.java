@@ -52,6 +52,23 @@ class ElastiCoreProcessorSimpleTest {
     }
 
     @Test
+    @DisplayName("a compilation starts without the domains of the one before it in the same daemon")
+    void theDomainsOfAnotherBuildAreForgotten() throws Exception {
+        java.lang.reflect.Field domains =
+                io.elasticore.base.model.core.BaseECoreModelContext.class.getDeclaredField("STATIC_DOMAIN_MAP");
+        domains.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> kept = (Map<String, Object>) domains.get(null);
+        kept.put("shopOfAnotherProject", null);
+        io.elasticore.base.util.ConsoleLog.storeLog("FIELD_NM_ERR", "Stock.order-no");
+
+        processor.init(mockProcessingEnv);
+
+        assertTrue(kept.isEmpty(), kept.keySet().toString());
+        assertEquals(0, io.elasticore.base.util.ConsoleLog.countStoredLogkey("FIELD_NM_ERR"));
+    }
+
+    @Test
     @DisplayName("Should handle empty processing options")
     void testInitWithEmptyOptions() {
         // Given

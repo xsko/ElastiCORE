@@ -8,6 +8,7 @@ promise kept in one and broken in another went unseen. Here every combination ru
 blueprint/          the model, with @mode@ for the store
 blueprint-one-row/  one row held by a to-one relation, which layered MyBatis refuses: not in that combination
 blueprint-joined-row/  such a row joined on a field no request writes: ddd and hexagonal, JPA and MyBatis
+blueprint-closed-relation/  a relation only the behaviour class changes: ddd and hexagonal
 blueprint-encrypt/  encrypted columns, which MongoDB refuses: not in its combinations
 blueprint-nested-values/  a value object inside a value object, one that refers to a row and a list of them, which MyBatis
                     refuses: not in its combinations

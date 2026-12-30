@@ -2,6 +2,7 @@ package io.elasticore.springboot3.util;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InaccessibleObjectException;
+import java.lang.reflect.Modifier;
 import java.util.*;
 
 
@@ -14,8 +15,28 @@ import java.util.*;
  */
 public class ReflectUtils {
 
-    /** Cache of class-to-field mappings to improve lookup performance. */
-    private static Map<Class, Map<String, Field>> classFieldMap = new HashMap<>();
+    /**
+     * The fields of each class by their lower-case name, its own before those of the classes it extends, read once, and
+     * gone with the class itself. A constant is no field to fill.
+     */
+    private static final ClassValue<Map<String, Field>> FIELDS = new ClassValue<>() {
+        @Override
+        protected Map<String, Field> computeValue(Class<?> c) {
+            Map<String, Field> fields = new HashMap<>();
+            for (Class<?> type = c; type != null; type = type.getSuperclass()) {
+                for (Field f : type.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    try {
+                        f.setAccessible(true);
+                        fields.putIfAbsent(f.getName().toLowerCase(Locale.ROOT), f);
+                    } catch (InaccessibleObjectException closed) {
+                        // A module that is not open: the field cannot be read or set, so it is none.
+                    }
+                }
+            }
+            return fields;
+        }
+    };
 
     /**
      * Retrieves a {@link Field} object for the given class and field name.
@@ -29,23 +50,23 @@ public class ReflectUtils {
      * @return the {@link Field} object, or {@code null} if not found
      */
     public static Field getField(Class c, String fieldName) {
-        String lowcaseFieldName = fieldName.toLowerCase();
-        Map<String, Field> fieldMap = classFieldMap.get(c);
-        if (fieldMap == null) {
-            fieldMap = new HashMap<>();
-            classFieldMap.put(c, fieldMap);
-            Field[] fds = c.getDeclaredFields();
-            for (Field f : fds) {
-                String lowcaseFieldNm = f.getName().toLowerCase();
-                try {
-                    f.setAccessible(true);
-                    fieldMap.put(lowcaseFieldNm, f);
-                }catch (InaccessibleObjectException ie) {
-                }
+        return FIELDS.get(c).get(fieldName.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * The fields of a class, its own before those of the classes it extends, by their names as they are written and
+     * without constants. Those of a class of the JDK it extends are none of the DTO's.
+     */
+    public static Collection<Field> fieldsOf(Class<?> c) {
+        Map<String, Field> fields = new LinkedHashMap<>();
+        for (Class<?> type = c; type != null; type = type.getSuperclass()) {
+            if (type != c && type.getName().startsWith("java.")) break;
+            for (Field f : type.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers()) || f.isSynthetic()) continue;
+                if (fields.putIfAbsent(f.getName(), f) == null) f.setAccessible(true);
             }
         }
-
-        return fieldMap.get(lowcaseFieldName);
+        return fields.values();
     }
 
 }

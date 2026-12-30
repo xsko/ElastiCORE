@@ -28,8 +28,11 @@ import org.springframework.web.service.annotation.PostExchange;
 import org.springframework.web.service.annotation.PutExchange;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -86,6 +89,15 @@ public class PortPathTest {
 
         @HttpEndpoint(method = "GET", url = "/sum?of={of}&and={and}", paramNames = "of,and")
         String sum(Integer of, Integer and);
+
+        @HttpEndpoint(method = "GET", url = "/days/{day}?at={at}", paramNames = "day,at,unit,id")
+        String day(LocalDate day, LocalDateTime at, TimeUnit unit, UUID id);
+
+        @HttpEndpoint(method = "POST", url = "/days/{day}", paramNames = "day,body,unit")
+        String sendOn(LocalDate day, Map<String, String> body, TimeUnit unit);
+
+        @HttpEndpoint(method = "POST", url = "/units", paramNames = "unit")
+        String unit(TimeUnit unit);
     }
 
     /** The same port with httpPort: spring. */
@@ -124,6 +136,31 @@ public class PortPathTest {
 
         @GetExchange(url = "/letters/{first}{second}/x")
         String letters(@PathVariable("first") String first, @PathVariable("second") String second);
+
+        default String day(LocalDate day, LocalDateTime at, TimeUnit unit, UUID id) {
+            return dayExchange(HttpQuery.text(day), HttpQuery.text(at), HttpQuery.text(unit), HttpQuery.text(id));
+        }
+
+        @GetExchange(url = "/days/{day}?at={at}")
+        String dayExchange(
+                @PathVariable("day") String day,
+                @PathVariable("at") String at,
+                @RequestParam(name = "unit", required = false) String unit,
+                @RequestParam(name = "id", required = false) String id);
+
+        default String sendOn(LocalDate day, Map<String, String> body, TimeUnit unit) {
+            return sendOnExchange(HttpQuery.text(day), body, HttpQuery.text(unit));
+        }
+
+        @PostExchange(url = "/days/{day}")
+        String sendOnExchange(
+                @PathVariable("day") String day,
+                @RequestBody(required = false) Map<String, String> body,
+                @RequestParam(name = "unit", required = false) String unit);
+
+        // Said here, for Spring 6 writes XML where Jackson's is on the class path; httpPort: spring is Spring 7's.
+        @PostExchange(url = "/units", contentType = "application/json")
+        String unit(@RequestBody(required = false) TimeUnit unit);
     }
 
     private static final String[] VALUES = {
@@ -237,6 +274,28 @@ public class PortPathTest {
                 assertEquals(lineOf(() -> spring.upload(v, v, v, BODY)), lineOf(() -> runtime.upload(v, v, v, BODY)));
             }
             assertEquals(lineOf(() -> spring.change("7", v, v, BODY)), lineOf(() -> runtime.change("7", v, v, BODY)));
+        }
+    }
+
+    /** A date, an enumeration and a UUID, written as the generator writes the Spring client: the same address and body. */
+    @Test
+    public void theSpringClientSendsTheSameDates() throws Exception {
+        LocalDate day = LocalDate.of(2026, 1, 2);
+        LocalDateTime at = LocalDateTime.of(2026, 1, 2, 3, 4);
+        UUID id = UUID.fromString("9f1c1f0e-3f0b-4b9e-8a43-0c7a5b3f7d11");
+        String line = "GET /days/2026-01-02?at=2026-01-02T03%3A04%3A00&unit=DAYS&id=" + id;
+        assertEquals(line, lineOf(() -> runtime.day(day, at, TimeUnit.DAYS, id)));
+        assertEquals(line, lineOf(() -> spring.day(day, at, TimeUnit.DAYS, id)));
+        assertEquals(lineOf(() -> spring.day(day, at, null, null)), lineOf(() -> runtime.day(day, at, null, null)));
+        assertEquals("POST /days/2026-01-02?unit=DAYS", lineOf(() -> runtime.sendOn(day, BODY, TimeUnit.DAYS)));
+        assertEquals("POST /days/2026-01-02?unit=DAYS", lineOf(() -> spring.sendOn(day, BODY, TimeUnit.DAYS)));
+        assertEquals(
+                lineOf(() -> spring.sendOn(day, null, TimeUnit.DAYS)),
+                lineOf(() -> runtime.sendOn(day, null, TimeUnit.DAYS)));
+        for (Executable call : new Executable[] {() -> runtime.unit(TimeUnit.DAYS), () -> spring.unit(TimeUnit.DAYS)}) {
+            RecordedRequest request = sentBy(call);
+            assertEquals("/units", request.getPath());
+            assertEquals("\"DAYS\"", request.getBody().readUtf8());
         }
     }
 

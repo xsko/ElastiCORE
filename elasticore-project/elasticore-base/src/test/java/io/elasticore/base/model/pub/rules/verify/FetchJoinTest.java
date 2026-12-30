@@ -36,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class FetchJoinTest {
 
-    private static final String MODEL = String.join("\n",
+    private static final String MODEL = String.join(
+            "\n",
             "entity:",
             "  Customer:",
             "    meta: entity @expose",
@@ -52,6 +53,23 @@ public class FetchJoinTest {
             "    fields:",
             "      couponId: long @id @sequence",
             "      customer: Customer @ManyToOne",
+            "  Poster:",
+            "    meta: entity @expose",
+            "    fields:",
+            "      posterId: long @id @sequence",
+            "      story: text",
+            "      customer: Customer @ManyToOne @fetchjoin",
+            "  Frame:",
+            "    meta: entity @expose",
+            "    fields:",
+            "      frameId: long @id @sequence",
+            "      poster: Poster @ManyToOne @fetchjoin",
+            "  Sheet:",
+            "    meta: entity @expose",
+            "    fields:",
+            "      sheetId: long @id @sequence",
+            "      extra: json",
+            "      customer: Customer @ManyToOne @fetchjoin",
             "");
 
     private static final List<File> projects = new ArrayList<File>();
@@ -101,6 +119,25 @@ public class FetchJoinTest {
         String purchase = generated(project, "PurchaseCoreService.java");
         assertTrue(purchase.contains("root.fetch(\"customer\", jakarta.persistence.criteria.JoinType.LEFT);"), purchase);
         assertTrue(purchase.contains(".and(withJoinFetches());"), purchase);
+    }
+
+    /** Oracle has no equality for a CLOB, PostgreSQL none for json: SELECT DISTINCT over one failed the search. */
+    @Test
+    public void aRowWithALongTextIsReadWithoutDistinct() throws Exception {
+        for (String language : new String[] {"java", "kotlin"}) {
+            String end = "java".equals(language) ? ".java" : ".kt";
+            File project = run("elcore-fetchjoin-text", language, true, "layered");
+            assertTrue(generated(project, "PurchaseCoreService" + end).contains("query.distinct(true)"));
+            for (String name : new String[] {"Poster", "Frame", "Sheet"}) {
+                String service = generated(project, name + "CoreService" + end);
+                assertTrue(service.contains("root.fetch"), service);
+                assertFalse(service.contains("distinct(true)"), service);
+                assertTrue(service.contains("Without DISTINCT"), service);
+            }
+        }
+        // 2.x writes what it wrote.
+        File before = run("elcore-fetchjoin-text2x", "java", false, "layered");
+        assertTrue(generated(before, "PosterCoreService.java").contains("query.distinct(true)"));
     }
 
     @Test

@@ -72,7 +72,8 @@ public class MyBatisServiceFileRules implements CodeRules {
                 .var("ownerArg", "null")
                 .var(
                         "validateUpdate",
-                        io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull));
+                        io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull))
+                .var("keyRequired", io.elasticore.base.model.pub.rules.base.JsonViews.keyRequired(c, e));
 
         String type = syntax.nullableType(pk.typeName());
         boolean kotlin = syntax == Syntax.KOTLIN;
@@ -107,7 +108,7 @@ public class MyBatisServiceFileRules implements CodeRules {
         String nl = "\n        ";
 
         StringBuilder createId = new StringBuilder();
-        if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) {
+        if (MyBatisSql.generatedKey(pk)) {
             createId.append(nl).append(syntax.statement(syntax.setter("entity", pk.name(), "null")));
         }
         String genId = MyBatisSql.genIdExpression(pk);
@@ -132,8 +133,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                                     syntax.getter("entity", version.name()),
                                     syntax.javaClassLiteral(e.getName()),
                                     syntax.getter("dto", pk.name()))));
-            c.var("createVersionReset", version.hasDslAny("primitive", "prim") ? ""
-                    : nl + syntax.statement(syntax.setter("entity", version.name(), "null")));
+            c.var("createVersionReset", nl + syntax.statement(syntax.setter("entity", version.name(), "null")));
         }
 
         StringBuilder create = new StringBuilder();
@@ -309,7 +309,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                 }
                 methods.append(n3).append("        continue;").append(n3).append("    }");
                 FieldSpec mpk = target.pkField();
-                if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
+                if (MyBatisSql.generatedKey(mpk)) {
                     methods.append(n3).append(String.format("    %s", syntax.statement(syntax.setter("m", mpk.name(), "null"))));
                 }
                 String genId = MyBatisSql.genIdExpression(mpk);
@@ -318,7 +318,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                             syntax.statement(syntax.setter("m", mpk.name(), genId))));
                 }
                 FieldSpec mVersion = MyBatisSql.version(target);
-                if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
+                if (mVersion != null) {
                     methods.append(n3).append(String.format("    %s", syntax.statement(syntax.setter("m", mVersion.name(), "null"))));
                 }
                 methods.append(inserted);
@@ -487,7 +487,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                                     item, mKey));
                 }
                 methods.append(n3).append("    continue").append(n3).append("}");
-                if (MyBatisSql.generatedKey(mpk) && !mpk.hasDslAny("primitive", "prim")) {
+                if (MyBatisSql.generatedKey(mpk)) {
                     methods.append(n3).append(syntax.setter("m", mpk.name(), "null"));
                 }
                 String genId = MyBatisSql.genIdExpression(mpk);
@@ -498,7 +498,7 @@ public class MyBatisServiceFileRules implements CodeRules {
                                     syntax.getter("m", mpk.name()), syntax.setter("m", mpk.name(), genId)));
                 }
                 FieldSpec mVersion = MyBatisSql.version(target);
-                if (mVersion != null && !mVersion.hasDslAny("primitive", "prim")) {
+                if (mVersion != null) {
                     methods.append(n3).append(syntax.setter("m", mVersion.name(), "null"));
                 }
                 methods.append(inserted);

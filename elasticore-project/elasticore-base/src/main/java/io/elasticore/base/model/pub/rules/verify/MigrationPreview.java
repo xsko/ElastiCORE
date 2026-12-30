@@ -26,7 +26,7 @@ final class MigrationPreview {
 
     /** A status line as the run prints it: two spaces, then the status. */
     private static final Pattern STATUS = Pattern.compile(
-            "^\\s+\\S+\\s+(\\S.*?)\\s{2}((?:WROTE|UNCHANGED|MERGED|CONFLICT|KEPT|SKIP|REMOVED|REGENERATED|ERROR)\\S*.*)$");
+            "^\\s+\\S+\\s+(\\S.*?)\\s{2}((?:WROTE|UNCHANGED|MERGED|CONFLICT|KEPT|SKIP|REMOVED|RENAMED|REGENERATED|ERROR)\\S*.*)$");
 
     private final Map<String, String> statuses = new TreeMap<String, String>();
     private final Map<String, List<String>> droppedImports = new TreeMap<String, List<String>>();

@@ -61,8 +61,10 @@ public class EnumerationModelLoader extends AbstractModelLoader implements Const
         checkText(enumName + " meta", entityMap.get(PROPERTY_META));
         checkTexts(enumName, fields);
         Items<Field> fieldItems = null;
-        if (fields != null)
+        if (fields != null) {
             fieldItems = parseField(fields);
+            for (Object name : fields.keySet()) checkFieldType(enumName + "." + name, fields.get(name));
+        }
 
         // Parse meta info with @code annotation enhancement
         MetaInfo metaInfo = parseMetaInfoObjectWithCodeAnnotation(entityMap, ConstantParam.KEYNAME_ENUM, enumName, fieldItems);

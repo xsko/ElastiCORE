@@ -13,9 +13,9 @@ elasticore:
   enable: true
   config:
     domainName: myDomain        # 도메인명 (생성될 패키지와 파일명에 사용)
-    framework: springboot3      # 프레임워크 (springboot3)
+    framework: springboot       # 읽는 곳이 없음. Spring Boot 버전은 빌드의 것
     mode: jpa                   # 생성 모드: jpa, mybatis, mongo, uml, dsl (쉼표로 복수 지정 가능)
-    j2ee: 17                    # Jakarta EE 버전 (17 이상)
+    j2ee: jakarta               # 2.x 코드만: jakarta.* import. 다른 값이면 javax.*
   namespace:
     entity: com.example.domain.entity
     dto: com.example.domain.dto
@@ -31,6 +31,8 @@ elasticore:
   도메인 이름을 딴 클래스를 두 도메인이 모두 쓸 때 빌드가 두 줄의 위치를 알려 줍니다(3.1.0). 서비스가 자기 도메인의 `ShopOrderMapper` 나
   `ShopOrderRepositoryHelper` 에만 있던 메서드를 부르면 컴파일되지 않으므로 빌드가 멈춥니다. 그 밖의 클래스(`ShopOrderApiErrors`, 아웃박스)는
   DSL 경고입니다. 대소문자만 다른 이름(`shop`, `SHOP`)도 DSL 경고입니다. Windows 와 macOS 에서는 한 파일이고 Linux 에서는 두 파일입니다.
+- `enable`: `false` 이면 폴더가 없는 것처럼 도메인을 빌드에서 뺍니다. 그 도메인의 생성 파일 중 고치지 않은 것은 지워지고
+  DDL 에서도 테이블이 빠집니다. 다시 `true` 로 두면 새로 만듭니다.
 - `framework`: 대상 프레임워크 (`springboot3`)
 - `mode`: 코드 생성 모드
 - `j2ee`: Jakarta EE 버전 (`17` 이상, javax는 deprecated)
@@ -371,8 +373,8 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
 - **값 객체(`@embeddable` + `@Embedded`)**: 그 필드들이 행의 컬럼입니다(JPA 처럼 각자의 컬럼 이름, `@embedded(work)` 면
   `work_street` 처럼 앞에 붙임). 행과 조인한 행 모두에서 읽고, 모든 컬럼이 비면 값은 null 입니다. 정렬·검색은
   `homeAddress.city` 처럼 씁니다. 값이 선택(`!` 없음)이면 그 컬럼은 모두 NULL 을 허용합니다.
-  **DTO 가 값 객체를 그대로 싣습니다** (`CustomerDTO.homeAddress`) - 주소를 보내고 받을 수 있게. (JPA 레이어드 DTO 는 싣지
-  않습니다.)
+  **DTO 가 값 객체를 그대로 싣습니다** (`CustomerDTO.homeAddress`) - 주소를 보내고 받을 수 있게. JPA 레이어드 DTO 도
+  3.1 부터 싣습니다.
 - **컬렉션 관계** (`lines: List<OrderLine> @OneToMany(mappedBy="order")`): 대상의 관계 필드(`order`)로 읽습니다.
   - **읽기**: 한 행이든 한 페이지든, 컬렉션마다 **한 문장**으로 그 행들 키의 `IN (...)` 을 읽어 나눠 줍니다(키 500 개씩 -
     Oracle 의 IN 한도). 주문 한 페이지와 주문줄은 세 문장입니다. 순서는 대상의 키 순서입니다.
@@ -386,7 +388,7 @@ SQL Server 의 `UNIQUE` 는 NULL 을 하나만 받으므로, 값이 없어도 �
     자기 서비스(`@expose`·`@service`)가 있는 엔티티는 그쪽으로만 씁니다.
   - 큰 값(`text`·`clob`·`blob`, 4000 자 넘는 문자열)은 정렬 목록에 없고, 검색은 `like`·앞부분·뒷부분 일치만 됩니다
     (Oracle 은 CLOB 을 비교·정렬하지 못합니다).
-  - `mappedBy` 가 없는 컬렉션(JPA 의 조인 테이블)·`@ManyToMany`·값 컬렉션은 거절합니다.
+  - `mappedBy` 가 없어도 그 엔티티가 되가리키면 그 필드로 읽고 DSL 경고를 냅니다(3.1.0-rc6). 되가리키는 필드가 없는 컬렉션(JPA 의 조인 테이블)·`@ManyToMany`·값 컬렉션은 거절합니다.
 - **id 로 가리키는 관계** (`@joinBy`): `customerId: long` 과 `customer: Customer @ManyToOne @joinBy(customerId)` 처럼
   행이 id 를 값으로 갖고 관계는 그 컬럼으로 조인만 합니다. 쓰는 것은 id 입니다. `@owner(customerId)` 를 레이어드에서
   쓸 때의 모양입니다(헥사고날은 이 둘을 저절로 만듭니다).
@@ -465,7 +467,7 @@ SQL Server").
 자리가 따로 있습니다: 비어 있는 `<sql id="searchCondition">`(`elasticore-dev-guide.md`, 3.1.0 부터).
 
 **아직 거절하는 것** (조용히 빠뜨리지 않고 빌드가 멈춥니다):
-- `mappedBy` 없는 컬렉션, `@ManyToMany`, 값 컬렉션(`List<String>`, `string[]`), 다른 도메인 엔티티의 컬렉션
+- 되가리키는 필드가 없는 엔티티의 컬렉션, `@ManyToMany`, 값 컬렉션(`List<String>`, `string[]`), 다른 도메인 엔티티의 컬렉션
 - 값 객체 안의 값 객체·관계, 키 두 개 이상(`@IdClass`), `@abstract` 가 아닌 부모(테이블 상속),
   JDBC 타입이 없는 타입(`UUID` 등), 행의 값 필드를 가리키지 않는 `@joinBy`, 상대가 키를 갖지 않는 `@OneToOne(mappedBy)`
 - 시퀀스·UUID 로 만드는 키(`@sequence(SEQUENCE)` 등 - IDENTITY 만), 키가 아닌 `@sequence`
@@ -599,7 +601,7 @@ allOpen { annotation 'org.springframework.data.mongodb.core.mapping.Document' }
 레플리카 셋(Testcontainers)에서 API 를 돌립니다.
 
 **아직 안 됨** (빌드 중단, 또는 적은 대로): 복합 키; `@abstract(entity)` 계층;
-`@ManyToMany`; `mappedBy` 없는 다른 컬렉션 문서의 컬렉션; `@count`, `@onDelete`; DDL (쓰지 않음).
+`@ManyToMany`; 되가리키는 필드가 없는 다른 컬렉션 문서의 컬렉션; `@count`, `@onDelete`; DDL (쓰지 않음).
 `elasticore-template-mongo` 가 상점을 생성·컴파일하고 실제 MongoDB(Testcontainers)에서 API 를 돌립니다.
 `elasticore-template-kt-mongo` 는 같은 일을 Kotlin 으로, 같은 테스트로 합니다.
 
@@ -720,7 +722,7 @@ ElastiCORE가 만들지 않은 코드는 Spring Boot 4 마이그레이션 가이
 config:
   annotations:
     # ID 생성기
-    genid: "genid(io.elasticore.springboot3.util.IdUtils.newId)"
+    genid: "genid(io.elasticore.springboot3.util.IdUtils.newId)"   # @env:genid 로 씀
 
     # Entity 코드 생성 시 적용 (@entity: 접두사)
     stringarray: "@entity:Convert(converter = io.elasticore.springboot3.util.StringArrayConverter.class)"
@@ -730,6 +732,20 @@ config:
     email: "@dto:Email(message = 'Invalid email format')"
     phone: "@dto:Pattern(regexp = '^[0-9-]+$', message = 'Invalid phone format')"
 ```
+
+**배열 컨버터**는 배열을 `|` 로 이어 텍스트 컬럼 하나에 저장합니다:
+
+| 값 | 컬럼에 저장되는 내용 |
+|---|---|
+| `["a","b"]`, `[1,2]` | `a\|b`, `1\|2` |
+| `\|` 가 든 문자열 | `\|` 를 U+001F 문자로 저장 (Since: 3.1.0. 그 전에는 문자열 두 개로 읽혔습니다) |
+| 문자열 `null` | 앞에 U+001E 문자를 붙여 저장 (Since: 3.1.0) |
+| null 원소 | `null`. `Integer[]` 은 null 로, `String[]` 은 문자열 `null` 로 읽습니다 |
+| 빈 배열 | 빈 문자열 (`Integer[]` 은 3.1.0 부터). 빈 문자열 하나만 든 배열도 똑같이 저장되고 빈 배열로 읽힙니다 |
+| null | NULL |
+
+3.1.0 전에 저장한 행은 예전과 똑같이 읽습니다. U+001E 나 U+001F 가 든 문자열은 저장할 때 거부합니다. Oracle 은 빈 문자열을 NULL 로
+저장하므로 빈 배열이 null 로 읽힙니다. 컬럼을 직접 `|` 로 나누는 SQL 에는 이 두 문자가 보입니다.
 
 **어노테이션 적용 범위 접두사:**
 - `@entity:` - Entity 클래스 생성 시에만 적용
@@ -741,7 +757,7 @@ config:
 entity:
   User:
     fields:
-      id: string @genid                  # ID 자동 생성
+      id: string @env:genid               # ID 자동 생성
       tags: string[] @env:stringarray     # StringArrayConverter 적용
       email: string @env:email            # Email 검증 어노테이션
 ```
@@ -749,8 +765,8 @@ entity:
 `@env:` 접두사로 env.yml에 정의된 어노테이션을 참조한다. 빌드 시 실제 어노테이션 코드로 치환된다.
 
 **genid 설정:**
-- `genid` 키는 특별 처리되며, 엔티티 필드에 `@genid` 사용 시 지정된 ID 생성기 메서드가 `@PrePersist`에 등록됨
-- 형식: `genid(패키지.클래스.메서드)`
+- `@env:genid` 를 붙인 필드는 `genid` 키에 적은 메서드로 `@PrePersist` 에서 키를 만듦. 그냥 `@genid` 는 이 설정을 읽지 않음
+- 형식: `genid(패키지.클래스.메서드)`. 필드 하나에만 쓰려면 `@genid(패키지.클래스.메서드)`
 
 **응답에서 개인정보 가리기** (`elasticore-springboot3` / `elasticore-springboot4`, 3.0.261121 부터):
 ```yaml
@@ -899,6 +915,10 @@ config:
   `<Domain>OutboxMessage` / `OutboxRepository` / `OutboxRecorder` / `OutboxRelay` 생성
 - 이벤트가 변경과 **같은 트랜잭션**에 기록되고, 커밋 후 애플리케이션의 `OutboxPublisher` 빈으로 전송
 - 전송 주기: `elasticore.outbox.relay-delay-ms` (기본 5000, 앱에서 `@EnableScheduling` 필요)
+- 보낸 메시지는 `elasticore.outbox.retention-days`(기본 7일)가 지나면 지웁니다. 지울 메시지를 확인하는 주기는
+  `elasticore.outbox.purge-delay-ms`(기본 3600000, 1시간)입니다
+- 페이로드는 애플리케이션의 `ObjectMapper` 가 쓴 이벤트의 JSON 입니다. 배치처럼 `ObjectMapper` 빈이 없어도 날짜는 ISO 문자열로
+  씁니다(`2026-12-30`. Spring Boot 3 은 3.1.0 부터이고, 그 전에는 숫자 배열이었습니다)
 - 사용 사례: 마이크로서비스 간 이벤트 연동(Kafka/RabbitMQ), 외부 시스템 웹훅, 감사 로그 적재
 - MongoDB (`mode: mongo`): 트랜잭션이 MongoDB 트랜잭션이므로 **서버는 레플리카 셋이어야 합니다** (`--replSet` 으로 띄운
   노드 하나면 충분); 도메인은 `<Domain>OutboxTransactions` 도 받습니다 - 2.4 절
@@ -1039,9 +1059,10 @@ config:
   검색 입력(`members(search)`)에서는 입력 타입 이름이 다른 클래스의 것과 겹칠 속성(`Role`과 `RoleDTO`의 `RoleInput`)을 빼고 그렇다고 알립니다. REST 검색은 그 속성을 받습니다.
 - REST가 보여 주지 않는 것은 GraphQL도 보여 주지 않습니다: `@Mask` 필드(값 객체의 필드 포함)는 가린 값으로 응답하고, 읽기 뷰가 없는 필드(`@view`)는 타입에 넣지 않습니다. 직접 짠 `@SchemaMapping`으로 응답하는 필드는 그 코드에서 가려야 합니다.
 - 거부는 GraphQL 오류가 되고, `extensions`에 REST와 같은 상태와 코드를 담습니다: `NOT_FOUND` 404, `FORBIDDEN` 403, `BAD_REQUEST` 400,
-  `CONFLICT` 409(중복, 오래된 버전, 커맨드를 허용하지 않는 상태), `UNPROCESSABLE` 422. 데이터베이스나 MongoDB가 거부한
-  것은 종류만 말합니다 - 코드 `unique`, `referenced`, `required`, `check`, `conflict`, `stale`과 REST API와 같은 문장. SQL,
-  인덱스, 값을 담은 드라이버의 메시지는 내보내지 않습니다.
+  `CONFLICT` 409(중복, 오래된 버전, 커맨드를 허용하지 않는 상태), `UNPROCESSABLE` 422. 따로 정한 코드가 없으면 REST와 같은 기본
+  코드(`not-found`, `forbidden`, `already-exists`, `invalid`)를 담고, 메시지 번들이 있으면 요청의 언어로 답합니다 (Since: 3.1.0).
+  데이터베이스나 MongoDB가 거부한 것은 종류만 말합니다 - 코드 `required`, `check`는 400, `unique`, `referenced`, `conflict`,
+  `stale`은 409이고, 문장은 REST API와 같습니다. SQL, 인덱스, 값을 담은 드라이버의 메시지는 내보내지 않습니다.
 - 여러 도메인이 스키마 하나와 엔드포인트 하나를 함께 씁니다. `path`가 서로 다르거나, 그런 두 도메인이 같은 이름의 엔티티를
   제공하면 빌드(`elcore3`)가 두 도메인을 밝히고 멈춥니다. 직접 쓰는 `.graphqls`에는 `type Query`가 아니라 `extend type Query`를 씁니다.
 - 의존성: `implementation 'org.springframework.boot:spring-boot-starter-graphql'`
@@ -1205,7 +1226,7 @@ DSL 이 선언한 것을 프로젝트 자신의 API 로 확인하는 테스트. 
 - MongoDB: 테스트는 `ELASTICORE_IT_MONGODB_URI` 가 가리키는 서버(`mongodb://host:port`, 데이터베이스 `elasticore_contract`)에서 실행되고
   없으면 건너뛴다; 행은 남는다(유일한 값).
 - 다루는 범위: 필드 제약, `@access`, `@Mask`, `export` 는 모든 모드, 언어, 아키텍처에서(`@encrypt` 는 있는 곳: MongoDB 제외);
-  생명주기와 불변식은 그것이 생성되는 곳 - ddd 와 hexagonal, JPA 와 MyBatis, Java 와 Kotlin. 아직: 생명주기의
+  생명주기는 그것이 생성되는 곳(3.1 부터 layered 도), 불변식은 ddd 와 hexagonal 에서. 아직: 생명주기의
   `delete:` 상태의 테스트 자체, 멤버 자체의 제약. float 의 소수 경계(`@max(0.1)`)는 건너뛴 것으로 센다:
   float 는 0.1 을 정확히 담지 못하고, 그 검사는 double 로 넓힌 값을 비교한다. `@past` / `@future` 인 time(하루 중 시각 - 테스트가
   실행되는 시각에 따라 과거이기도 미래이기도 하다), 나머지 식이 늘 담는 lookahead(`@pattern('^(?=.*\\d)\\d+$')`: 나머지에 맞으면서
@@ -1245,7 +1266,7 @@ config:
   `@access(admin)` 인 enum·문자열일 때 그 값을 넣습니다.
 
 ## 6-3. `--` 라벨의 언어 (`labelLanguage`, 3.0)
-> **동작:** 라벨 파일 - API 가 있는 도메인(`@expose`)의 v3 번들, JPA, MyBatis, MongoDB, Java, Kotlin, 모든 아키텍처; 그것을 읽는 거절 - ddd·hexagonal 번들이 쓰는 불변식·생명주기 거절 (JPA, MyBatis, 3.1 부터 MongoDB; Java, Kotlin) · **안 됨:** layered (그런 거절이 없음), 2.x-compatible output (output = 'v2'), 2.x generator
+> **동작:** 라벨 파일 - API 가 있는 도메인(`@expose`)의 v3 번들, JPA, MyBatis, MongoDB, Java, Kotlin, 모든 아키텍처; 그것을 읽는 거절 - 생명주기 거절(모든 아키텍처, layered 는 3.1 부터)과 ddd·hexagonal 번들의 불변식 거절 (JPA, MyBatis, 3.1 부터 MongoDB; Java, Kotlin) · **안 됨:** 2.x-compatible output (output = 'v2'), 2.x generator
 
 ```yaml
 config:
@@ -1363,7 +1384,7 @@ config:
 | `min`, `max` | 숫자의 한계(`@min(0.01)`, `@max(999)`), 있을 때만 |
 | `readOnly` | 어떤 요청도 쓰지 않음(`@readonly`, `@ref(...)`, 생명주기의 상태, ddd 와 hexagonal 의 `@compute` ...). 읽기 전용 필드에는 `required`·길이·한계가 없음. 관련 행의 값(`@ref(product.name)`)은 그 행에서 고치는 값이라 여기서는 항상 읽기 전용. OpenAPI 문서는 보낸 값을 저장하지 않는 경우(layered JPA 외 전부)에만 읽기 전용으로 적음 |
 | `writeOnly`, `version` | 해당할 때만 `true` 로 나옴(3.1.0-rc6 부터). `writeOnly`: 요청은 쓰지만 응답에는 나오지 않는 필드(`@writeonly`, `@password`, `read` 가 없는 `@view`). `version`: 수정이 읽은 그대로 돌려보내는 `@jpa:Version`. 요청에도 응답에도 없는 필드(`@jsonignore`)는 목록에 없음 |
-| `html` | 서버가 정리하는 마크업(`@html`) |
+| `html` | 서버가 정리하는 마크업(`html` 타입 필드, 또는 `@html` 을 붙인 문자열) |
 | `options` | enum 의 값: `value`(JSON 이 보내는 값), `name`(상수), `label`(요청 언어), `labels`(`label_ko` ... 컬럼) |
 | `ref` | 키가 가리키는 것: `entity`, `domain`, `key`, `search`(그 엔티티의 컨트롤러가 제공할 때 `POST .../search` - 다른 도메인의 엔티티는 그 `@expose` 대로), `display`(`{field, of}`) 는 DTO 에 그 행을 보여 주는 필드가 있을 때만(`productName @ref(product.name)`) - 모델에는 다른 표시 필드가 없습니다 |
 
@@ -1405,8 +1426,8 @@ config:
 - MyBatis 와 MongoDB 에서 다음은 `null` 입니다(빌드가 이유를 말합니다): 필드에 하나도 닿지 않는 `words`, 목록의 한 요소(`xItem`),
   `@formula`, 그리고 (MyBatis) 텍스트 외의 조건으로 검색하는 큰 값. MongoDB 는 숫자나 enum 을 `like` 라도
   `eq` 로 비교합니다.
-- `actions` - 이 요청을 한 사람이 할 수 있는 일: `read`, `create`, `update`, `delete` 와 각 명령(ddd, hexagonal;
-  layered 에는 명령이 없습니다) 가운데 컨트롤러가 제공하는 것 - 제공하지 않는 것(`@expose(methods)`, `@readonly`,
+- `actions` - 이 요청을 한 사람이 할 수 있는 일: `read`, `create`, `update`, `delete` 와 각 명령(layered 에서는
+  `states:` 의 전이) 가운데 컨트롤러가 제공하는 것 - 제공하지 않는 것(`@expose(methods)`, `@readonly`,
   `@editable` 필드가 없는 루트의 update)은 빠집니다. 펫스토어의 PurchaseOrder(`read=owner|MANAGER, create=user, cancel=owner,
   delete=MANAGER&owner`, `ship` 은 관리자의 것; 생명주기가 `ship` 과 `cancel` 을 옮기고 `delete: CANCELLED` 라고 말함):
 
@@ -2229,9 +2250,9 @@ elasticore:
   enable: true
   config:
     domainName: rental
-    framework: springboot3
+    framework: springboot
     mode: jpa
-    j2ee: 17
+    j2ee: jakarta
     apiPath: "/api/v1"
     testCode: "true"
 

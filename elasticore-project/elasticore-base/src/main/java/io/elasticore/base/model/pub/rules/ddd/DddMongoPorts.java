@@ -299,7 +299,7 @@ final class DddMongoPorts {
 
         // ---- the domain's port
         FieldSpec version = MyBatisSql.version(e);
-        boolean objectVersion = version != null && !version.hasDslAny("primitive", "prim");
+        boolean objectVersion = version != null;
         b.add("")
                 .add("@Override")
                 .add("public Optional<%s> findById(%s %s) {", root, pk.typeName(), RuleText.keyName(e, pk))
@@ -460,7 +460,7 @@ final class DddMongoPorts {
                 .add("private boolean isNew(%s %s) {", root, var);
         if (objectVersion) {
             b.add("    return %s == null;", syntax.getter(var, version.name()));
-        } else if (MyBatisSql.generatedKey(pk) && !pk.hasDslAny("primitive", "prim")) {
+        } else if (MyBatisSql.generatedKey(pk)) {
             b.add("    return %s == null;", syntax.getter(var, pk.name()));
         } else {
             b.add("    %s key = %s;", key, syntax.getter(var, pk.name()))

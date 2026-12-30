@@ -12,6 +12,8 @@ import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
 import io.elasticore.springboot3.util.ReflectUtils;
 import io.elasticore.springboot3.validation.BadRequestException;
 import org.apache.commons.jexl3.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.core.io.ResourceLoader;
@@ -29,7 +31,8 @@ import java.net.URL;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
-import java.util.logging.Logger;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -47,18 +50,22 @@ import java.util.stream.Collectors;
  */
 public abstract class SqlPortGateway implements DbmsSqlExecutor {
 
-    Logger logger = Logger.getLogger(getClass().getSimpleName());
+    private static final Logger logger = LoggerFactory.getLogger(SqlPortGateway.class);
 
     @Autowired
     private ResourceLoader resourceLoader;
 
-    private static ClassLoader classLoader;
+    // The gateway's own, not static: the library outlives the application a DevTools restart replaces.
+    private volatile ClassLoader classLoader;
 
     private static final JexlEngine jexl = new JexlBuilder().create();
 
     private static ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
 
-    private static Map<String, SqlQueryInfo> sqlQueryInfoMap = new HashMap<>();
+    private final Map<String, SqlQueryInfo> sqlQueryInfoMap = new ConcurrentHashMap<>();
+
+    /** What was warned of once: a condition that cannot be read, a data source nobody has. */
+    private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     // ---- what runs the SQL ------------------------------------------------------
 
@@ -75,6 +82,48 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
 
     /** Runs an UPDATE, INSERT or DELETE; answers the rows it changed. */
     protected abstract int update(String sql, Object input, String dataSource);
+
+    /** The rows a page's query answers in all. */
+    protected long count(SqlQueryInfo entry, String sql, Object input, String dataSource) {
+        // No AS before the alias: Oracle takes none for a derived table. And
+        // no ORDER BY inside it: SQL Server refuses one there, and a count needs none.
+        return count("SELECT COUNT(*) FROM (" + withoutOrderBy(sql) + ") X", input, dataSource);
+    }
+
+    /** Runs a declaration's UPDATE, INSERT or DELETE as {@link #update(String, Object, String)} runs SQL. */
+    protected int update(SqlQueryInfo entry, String sql, Object input, String dataSource) {
+        return update(sql, input, dataSource);
+    }
+
+    /**
+     * Runs writes in a transaction of the data source: the caller's where it has one there, else one of their own.
+     * {@code @Transactional} on this class opens the application's own transaction, which another data source is not in.
+     */
+    protected int inTransaction(String dataSource, IntSupplier writes) {
+        return writes.getAsInt();
+    }
+
+    /**
+     * What a port runs on whose data source is none of the application's. With one data source it is that one, whatever
+     * the port calls it; with several the SQL would run on the wrong database, so it is refused.
+     */
+    protected <D> D unknown(String dataSource, Map<String, D> known, D onlyOne) {
+        Set<D> different = Collections.newSetFromMap(new IdentityHashMap<>());
+        different.addAll(known.values());
+        String names = String.join(", ", new TreeSet<>(known.keySet()));
+        if (different.size() > 1) {
+            throw new IllegalStateException("A DBMS port names the data source '" + dataSource
+                    + "', and the application has none of that name. It has: " + names);
+        }
+        if (warned.add("data source " + dataSource)) {
+            logger.warn(
+                    "A DBMS port names the data source '{}', which the application does not have: it runs on the only"
+                            + " one there is ({})",
+                    dataSource,
+                    names);
+        }
+        return onlyOne;
+    }
 
     /**
      * Executes a query and returns the results as a list.
@@ -172,7 +221,43 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
             throw new RuntimeException("Process ID not found: " + dbmsSvcMeta.id() + "." + methodName);
         }
         String processedQuery = processConditionalQuery(entry.getSql(), input);
-        return update(processedQuery, input, dataSource);
+        return inTransaction(dataSource, () -> update(entry, processedQuery, input, dataSource));
+    }
+
+    /**
+     * Executes an update, insert, or delete operation once per element of the input list, all of them in one
+     * transaction: written whole, or not at all.
+     *
+     * @param dbmsSvcMeta the DBMS service metadata configuration
+     * @param methodName the name of the method/operation to execute
+     * @param inputList the list of parameter source objects, one per execution
+     * @return the total number of rows affected by all executions
+     * @throws IOException if an I/O error occurs during execution
+     * @throws InvocationTargetException if the underlying method throws an exception
+     * @throws NoSuchMethodException if the specified method cannot be found
+     */
+    @Override
+    @Transactional
+    public int executeBatchUpdate(DbmsService dbmsSvcMeta, String methodName, List<?> inputList)
+            throws IOException, InvocationTargetException, NoSuchMethodException {
+        if (inputList == null || inputList.isEmpty()) return 0;
+
+        String dataSource = dbmsSvcMeta.datasource();
+        SqlQueryInfo entry = findSqlQueryInfo(dbmsSvcMeta, methodName);
+        if (entry == null) {
+            throw new RuntimeException("Process ID not found: " + dbmsSvcMeta.id() + "." + methodName);
+        }
+        return inTransaction(dataSource, () -> updateEach(entry, inputList, dataSource));
+    }
+
+    /** Runs the statement for each element that is not null; answers the rows they changed. */
+    protected int updateEach(SqlQueryInfo entry, List<?> inputList, String dataSource) {
+        int total = 0;
+        for (Object item : inputList) {
+            if (item == null) continue;
+            total += update(entry, processConditionalQuery(entry.getSql(), item), item, dataSource);
+        }
+        return total;
     }
 
     /**
@@ -190,45 +275,29 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     static String sortCodeOf(Object input) {
         if (input == null) return null;
 
-        String sortColumnNm= null;
-        boolean sortAscending = true;
+        Object sortCode = sortValue(input, "sortCode");
+        if (sortCode != null) return sortCode.toString();
 
-        if (input instanceof Map<?, ?> map) {
-            Object sortVal = map.get("sortCode");
-            if(sortVal != null)
-                return sortVal.toString();
-
-            sortVal = map.get("sortColumn");
-            if(sortVal!=null)
-                sortColumnNm = sortVal.toString();
-         }
-
-        Class c= input.getClass();
-        try {
-            Method method = c.getMethod("getSortCode");
-            Object result = method.invoke(input);
-            if(result!=null)
-                return result.toString();
-        } catch (Exception e) { }
-
-        try {
-            Method method = c.getMethod("getSortColumn");
-            Object result = method.invoke(input);
-            if(result!=null) {
-                sortColumnNm = result.toString();
-
-                Method method2 = c.getMethod("getSortAscending");
-                Object result2 = method2.invoke(input);
-                if (Boolean.FALSE == result2) {
-                    return sortColumnNm + "-";
-                }
-
-                return sortColumnNm + "+";
-            }
-
-        } catch (Exception e) { }
+        Object sortColumn = sortValue(input, "sortColumn");
+        if (sortColumn != null && !sortColumn.toString().isBlank()) {
+            // A direction that is not given is ascending.
+            boolean descending = "false".equalsIgnoreCase(String.valueOf(sortValue(input, "sortAscending")));
+            return sortColumn + (descending ? "-" : "+");
+        }
 
         return sortCodeOf(sortOf(input));
+    }
+
+    /** What a map holds under the name, or the object's getter answers; null where there is none. */
+    private static Object sortValue(Object input, String name) {
+        if (input instanceof Map<?, ?> map) return map.get(name);
+        try {
+            return input.getClass()
+                    .getMethod("get" + Character.toUpperCase(name.charAt(0)) + name.substring(1))
+                    .invoke(input);
+        } catch (ReflectiveOperationException | RuntimeException none) {
+            return null;
+        }
     }
 
     /**
@@ -438,8 +507,14 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     static String topLevel(String sql) {
         // Char by char, so each stays at its place: String.toLowerCase may lengthen the text
         // (a dotted capital I becomes two chars) and shift every index after it.
-        char[] out = sql.toCharArray();
+        char[] out = blanked(sql, true).toCharArray();
         for (int i = 0; i < out.length; i++) out[i] = Character.toLowerCase(out[i]);
+        return new String(out);
+    }
+
+    /** The SQL with the text in quotes and comments blanked out, and in parentheses where asked, each at its place. */
+    private static String blanked(String sql, boolean parentheses) {
+        char[] out = sql.toCharArray();
         int depth = 0;
         for (int i = 0; i < out.length; i++) {
             char ch = out[i];
@@ -459,6 +534,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                 i = end;
                 continue;
             }
+            if (!parentheses) continue;
             if (ch == '(') depth++;
             if (depth > 0 && ch != '\n') out[i] = ' ';
             if (ch == ')') depth--;
@@ -471,10 +547,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                                 Pageable pageable, boolean checkTotalCount) {
         int totalRows = 0;
         if (checkTotalCount) {
-            // No AS before the alias: Oracle takes none for a derived table. And
-            // no ORDER BY inside it: SQL Server refuses one there, and a count needs none.
-            String countQueryStr = "SELECT COUNT(*) FROM (" + withoutOrderBy(processedQuery) + ") X";
-            totalRows = (int) count(countQueryStr, input, dataSource);
+            totalRows = (int) count(entry, processedQuery, input, dataSource);
         }
         List<Map<String, Object>> resultList = rows(entry, processedQuery, input, dataSource,
                 (int) pageable.getOffset(), pageable.getPageSize());
@@ -638,8 +711,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         }
         NamelessArguments.refuse(input, condition, NAME);
         if (input instanceof Map) {
-            Map<?, ?> map = (Map<?, ?>) input;
-            return map.containsKey(condition) && map.get(condition) != null;
+            return PortRows.present(((Map<?, ?>) input).get(condition));
         }
         return hasValue(input, condition);
     }
@@ -651,8 +723,10 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     }
 
     /**
-     * Evaluates a JEXL condition expression against the input object.
-     * 
+     * Evaluates a JEXL condition expression against the input object. A value that was not given makes it false; so
+     * does an expression that cannot be read - a name the input does not have, a typo - and that one is warned of
+     * once, for the line it leaves out may be the filter of the query.
+     *
      * @param condition the JEXL expression to evaluate
      * @param input the input object to use as context for evaluation
      * @return true if the condition evaluates to true, false otherwise
@@ -661,10 +735,23 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         try {
             JexlContext context = new MapContext();
             context.set("input", input);
-            JexlExpression expression = jexl.createExpression(condition);
-            return (boolean) expression.evaluate(context);
+            Object holds = jexl.createExpression(condition).evaluate(context);
+            if (holds instanceof Boolean met) return met;
+            if (holds != null)
+                warnOfCondition(condition, "it answers a " + holds.getClass().getSimpleName() + ", not true or false");
         } catch (Exception e) {
-            return false;
+            // A null in arithmetic or in && is a value that was not given.
+            if (!(e.getCause() instanceof ArithmeticException)) warnOfCondition(condition, e.getMessage());
+        }
+        return false;
+    }
+
+    private void warnOfCondition(String condition, String reason) {
+        if (warned.add("condition " + condition)) {
+            logger.warn(
+                    "The condition of a DBMS port is taken as false, and the lines it is on are left out: {} ({})",
+                    condition,
+                    reason);
         }
     }
 
@@ -679,12 +766,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         try {
             String getterMethod = "get" + Character.toUpperCase(paramName.charAt(0)) + paramName.substring(1);
             Method method = input.getClass().getMethod(getterMethod);
-            Object value = method.invoke(input);
-            if (value != null && value instanceof String) {
-                String txtVal = (String) value;
-                return !txtVal.isEmpty();
-            }
-            return value != null;
+            return PortRows.present(method.invoke(input));
         } catch (Exception e) {
             return false;
         }
@@ -727,6 +809,10 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         if (isSingleValue(outputType)) {
             if (row.isEmpty()) return null;
             return (O) convertValue(row.values().iterator().next(), outputType);
+        }
+        // SELECT u FROM User u, for a port that answers User: the row is the entity.
+        if (row.size() == 1 && outputType.isInstance(row.values().iterator().next())) {
+            return (O) row.values().iterator().next();
         }
         try {
             O dto = outputType.getDeclaredConstructor().newInstance();
@@ -841,40 +927,10 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
             if (value instanceof Number n) return n.intValue() != 0;
         }
 
-        // java.sql.Date -> java.time.LocalDate
-        if (value instanceof java.sql.Date sqlDate && targetType == java.time.LocalDate.class) {
-            return sqlDate.toLocalDate();
+        Object dateOrTime = DateTimes.as(value, targetType);
+        if (dateOrTime != null) {
+            return dateOrTime;
         }
-
-        // java.sql.Timestamp -> LocalDateTime or Instant
-        if (value instanceof java.sql.Timestamp timestamp) {
-            if (targetType == java.time.LocalDateTime.class) {
-                return timestamp.toLocalDateTime();
-            } else if (targetType == java.time.Instant.class) {
-                return timestamp.toInstant();
-            } else if (targetType == java.time.LocalDate.class) {
-                // Oracle's DATE has a time of day.
-                return timestamp.toLocalDateTime().toLocalDate();
-            }
-        }
-
-        // Hibernate 7 answers java.time where Hibernate 6 answers java.sql.
-        if (value instanceof java.time.LocalDateTime time) {
-            if (targetType == java.time.Instant.class) {
-                return time.atZone(java.time.ZoneId.systemDefault()).toInstant();
-            } else if (targetType == java.time.LocalDate.class) {
-                return time.toLocalDate();
-            }
-        }
-        if (value instanceof java.time.OffsetDateTime time && targetType == java.time.Instant.class) {
-            return time.toInstant();
-        }
-
-        // java.sql.Time -> LocalTime
-        if (value instanceof java.sql.Time sqlTime && targetType == java.time.LocalTime.class) {
-            return sqlTime.toLocalTime();
-        }
-
 
         // A one-letter column (CHAR(1), a code) read into a char
         if (targetType == Character.class || targetType == char.class) {
@@ -925,13 +981,15 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     /**
      * The values of the named parameters a statement holds (:name), read
      * from the input by name - a map's entry, or a getter's value - in the
-     * order they appear.
+     * order they appear. A colon in a quoted text or a comment names none:
+     * 'HH24:MI' is a format.
      */
     protected Map<String, Object> parameters(String sql, Object input) {
         Map<String, Object> values = new LinkedHashMap<>();
         Pattern pattern = Pattern.compile("(?<!:):(\\w+)");
-        NamelessArguments.refuse(input, sql, pattern);
-        Matcher matcher = pattern.matcher(sql);
+        String code = blanked(sql, false);
+        NamelessArguments.refuse(input, code, pattern);
+        Matcher matcher = pattern.matcher(code);
         while (matcher.find()) {
             String paramName = matcher.group(1);
             Object value = null;
@@ -943,7 +1001,13 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
                     Method method = input.getClass().getMethod(getterMethod);
                     value = method.invoke(input);
                 } catch (NoSuchMethodException re) {
-                    re.printStackTrace();
+                    if (warned.add(
+                            "parameter " + paramName + " of " + input.getClass().getName())) {
+                        logger.warn(
+                                "The SQL of a DBMS port asks for :{}, and {} has no getter for it: NULL is bound",
+                                paramName,
+                                input.getClass().getName());
+                    }
                 } catch (IllegalAccessException iae) {
                     // left unbound, as before
                     continue;
@@ -1101,84 +1165,69 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         return null;
     }
 
-    protected SqlQueryInfo findSqlQueryInfo(DbmsService dbmsSvcMeta,String methodName) throws IOException {
+    /** The SQL a port's method runs: its own, or that of the method its ref names. Null when there is no such method. */
+    protected SqlQueryInfo findSqlQueryInfo(DbmsService dbmsSvcMeta, String methodName) throws IOException {
+        SqlQueryInfo found = declared(dbmsSvcMeta, methodName);
+        Set<String> followed = new LinkedHashSet<>();
+        followed.add(methodName);
+        while (found != null && found.getRef() != null && !found.getRef().isEmpty()) {
+            String ref = found.getRef();
+            if (!followed.add(ref)) {
+                throw new IllegalStateException("The ref of " + dbmsSvcMeta.id() + "." + methodName
+                        + " goes round and names no SQL: " + String.join(" -> ", followed) + " -> " + ref);
+            }
+            found = declared(dbmsSvcMeta, ref);
+            if (found == null) {
+                throw new IllegalStateException("The ref of " + dbmsSvcMeta.id() + "." + methodName + " is " + ref
+                        + ", and the port has no method of that name");
+            }
+        }
+        return found;
+    }
 
+    /** The method as the port's file declares it. The file is read once, and in a development checkout when it changed. */
+    private SqlQueryInfo declared(DbmsService dbmsSvcMeta, String methodName) throws IOException {
         String sqlSourcePath = dbmsSvcMeta.sqlSource();
-
         String sqlId = getNativeSqlId(dbmsSvcMeta, methodName);
 
-        File sqlSourceFile=null;
+        File devSrcFile = developmentSource(sqlSourcePath);
+        long lastModifiedTime = devSrcFile == null ? -1 : devSrcFile.lastModified();
 
-        boolean isReloadable = false;
-        InputStream is = null;
+        SqlQueryInfo read = sqlQueryInfoMap.get(sqlId);
+        if (read != null && read.getLastModifiedTime() == lastModifiedTime) {
+            return read;
+        }
 
-
-        try {
-            URL classesUrl = getMainClassLoader().getResource(".");
-            File classesDir = new File(classesUrl.getFile());
-            File projectRoot = findProjectRoot(classesDir);
-
-            if(projectRoot !=null) {
-                String devSrcPath = projectRoot.getAbsolutePath() + "/src/main/resources/" + sqlSourcePath;
-
-                File devSrcFile = new File(devSrcPath);
-
-                if (devSrcFile.exists() && devSrcFile.isFile()) {
-                    logger.info("Port:SqlSource: "+devSrcPath);
-                    sqlSourceFile = devSrcFile;
-                    isReloadable = true;
-                    is = new FileInputStream(devSrcFile);
-                }
+        try (InputStream is = devSrcFile != null
+                ? new FileInputStream(devSrcFile)
+                : getMainClassLoader().getResourceAsStream(sqlSourcePath)) {
+            if (is == null) {
+                throw new FileNotFoundException("resource not found in JAR: " + sqlSourcePath);
             }
-
-            if(is==null) {
-                is = getMainClassLoader().getResourceAsStream(sqlSourcePath);
-                if (is == null) {
-                    throw new FileNotFoundException("resource not found in JAR: " + sqlSourcePath);
-                }
-            }
-
-            if (sqlSourceFile != null && !sqlSourceFile.exists()) {
-                throw new FileNotFoundException("source file not found: " + sqlSourceFile.getAbsolutePath());
-            }
-
-            SqlQueryInfo sqlQueryInfo = sqlQueryInfoMap.get(sqlId);
-            long lastModifiedTime = -1;
-
-            if(sqlSourceFile!=null) {
-                lastModifiedTime = sqlSourceFile.lastModified();
-            }
-
-            if (sqlQueryInfo != null && (!isReloadable || sqlQueryInfo.getLastModifiedTime() == lastModifiedTime)) {
-                return sqlQueryInfo;
-
-            }
+            logger.debug("Port:SqlSource: {}", devSrcFile != null ? devSrcFile : sqlSourcePath);
             Map<String, Map> map = mapper.readValue(is, LinkedHashMap.class);
             Map<String, Map> port = map.get("port");
-
-            long lastModifiedTime2 = lastModifiedTime;
-            port.forEach((portSvcName, value) -> {
-                //setSqlQueryInfo(String sqlSourcePath, String portSvcName, Map<String, Map> values,long lastModifiedTime)
-                setSqlQueryInfo(sqlSourcePath, portSvcName, value, lastModifiedTime2);
-            });
-
-            SqlQueryInfo queryInfo = sqlQueryInfoMap.get(sqlId);
-            if (queryInfo != null) {
-                String ref = queryInfo.getRef();
-                if (ref != null && !ref.isEmpty()) {
-                    queryInfo = findSqlQueryInfo(dbmsSvcMeta, ref);
-                }
-            }
-
-            return queryInfo;
-        }finally {
-            if(is!=null)
-                is.close();
+            port.forEach((portSvcName, value) -> setSqlQueryInfo(sqlSourcePath, portSvcName, value, lastModifiedTime));
         }
+        read = sqlQueryInfoMap.get(sqlId);
+        return read != null && read.getLastModifiedTime() == lastModifiedTime ? read : null;
+    }
+
+    /** The file in the sources of a development checkout; null in a jar, taken apart or not. */
+    private File developmentSource(String sqlSourcePath) {
+        URL classesUrl = getMainClassLoader().getResource(".");
+        File projectRoot = classesUrl == null ? null : findProjectRoot(new File(classesUrl.getFile()));
+        if (projectRoot == null) return null;
+        File source = new File(projectRoot.getAbsolutePath() + "/src/main/resources/" + sqlSourcePath);
+        return source.isFile() ? source : null;
     }
 
 
     static String toCamelCase(String columnName) {
+        if (columnName == null) {
+            throw new IllegalStateException("A column of a JPQL query has no name to fill a field by: name each one,"
+                    + " SELECT u.id AS id, u.name AS name FROM ...");
+        }
         String[] parts = columnName.split("_");
         StringBuilder camelCaseString = new StringBuilder(parts[0].toLowerCase());
         for (int i = 1; i < parts.length; i++) {

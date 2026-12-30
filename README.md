@@ -25,12 +25,12 @@ answers, shortened to one line each.</sub>
   merges a branch, against what it generated last (`.elasticore/generated-base.zip`, committed with the code). Only where your
   edit and the model change the same lines does it stop, with the usual `<<<<<<<` marks for you to resolve. So the
   code never drifts from the model, and you are never forced to choose between your edit and the next DSL change.
-- **One model, the code you want.** Java or Kotlin; layered, DDD or hexagonal, over JPA or MyBatis (`mode: mybatis` -
+- **One model, the code you want.** Java or Kotlin; layered, DDD or hexagonal, over JPA, MongoDB or MyBatis (`mode: mybatis` -
   Java and Kotlin, the domain model and the hexagon too, a generated adapter doing what JPA did for an aggregate); Spring Boot 3 or 4;
   plus a typed TypeScript client with the server's validation messages.
 
 **Built for** business systems that live for years and pass through many hands — orders, billing, contracts, back
-offices. **Not for** a UI-first application, persistence that is not relational (JPA or MyBatis), or logic that does not
+offices. **Not for** a UI-first application, or logic that does not
 fit a declarative model. How it compares with JHipster, Spring Modulith, Context Mapper, Jmix and others:
 [comparison](docs/comparison.md).
 
@@ -38,12 +38,12 @@ fit a declarative model. How it compares with JHipster, Spring Modulith, Context
 
 ```bash
 git clone https://github.com/xsko/ElastiCORE.git && cd ElastiCORE
-./gradlew :elasticore-project:elasticore-sample-petstore:run      # a JDK 17 to 22
+./gradlew :elasticore-project:elasticore-sample-petstore:run      # a JDK 17 to 24
 ```
 
 Then open <http://localhost:8080> — a pet store with sign-in (`user`/`user`, `admin`/`admin`), a cart and orders.
-Its server is generated from [164 lines of YAML](elasticore-project/elasticore-sample-petstore/src/main/resources/blueprint/petstore/model/);
-by hand are placing an order (VAT, discount, date), signing up and the demo accounts — 7 classes, 269 lines with
+Its server is generated from [about 200 lines of YAML](elasticore-project/elasticore-sample-petstore/src/main/resources/blueprint/petstore/model/);
+by hand are placing an order (VAT, discount, date), signing up and the demo accounts — 7 classes, about 270 lines with
 their comments.
 `/dsl-guide.html` shows, business area by business area, each DSL line next to the code it generated.
 
@@ -200,7 +200,7 @@ removes the rows one by one (Spring Data JPA 4 has no `delete(Specification)`). 
 generated and chose neither is stopped before anything is rewritten, with that choice to make
 ([migration guide](elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-migration-guide.md)).
 On every pull request the 2.x generator's output for the reference project must stay as committed, and the rule
-engine's 2.x-compatible bundle is compared with it file by file ([the details](docs/tour.md#status)). More than 1,400 automated tests run on every build, and the sample projects
+engine's 2.x-compatible bundle is compared with it file by file ([the details](docs/tour.md#status)). More than 4,000 automated tests run on every build, and the sample projects
 are generated, compiled and run. From 3.0.261119 on, what the v3 bundles generate changes only when a project asks for it
 (the DSL or a setting), each change listed with its reason in the
 [history](elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md).

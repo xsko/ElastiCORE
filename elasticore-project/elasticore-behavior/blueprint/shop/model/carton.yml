@@ -1,0 +1,19 @@
+# A value no part of which an answer shows.
+entity:
+  Tally:
+    meta: entity @embeddable @dto
+    fields:
+      code: string(20) @writeonly
+  Carton:
+    meta: entity @root @editable @expose(20) @access(*=public)
+    fields:
+      cartonId: long @id @sequence
+      title: string(30)
+      tally: Tally @Embedded
+# A key and a version that are 0 in the DTO where a request has none.
+  Counterfoil:
+    meta: entity @root @editable @expose(20) @access(*=public)
+    fields:
+      counterfoilId: long @id @sequence @primitive
+      rev: long @jpa:Version @primitive
+      note: string(30)

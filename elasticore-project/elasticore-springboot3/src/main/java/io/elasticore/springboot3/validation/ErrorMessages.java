@@ -6,6 +6,7 @@ import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.util.ClassUtils;
 import org.springframework.validation.FieldError;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -117,6 +118,38 @@ public final class ErrorMessages {
             }
         }
         this.labelBundles = labels.toArray(new String[0]);
+    }
+
+    /**
+     * The messages of every domain on the class path, for what answers for the whole application.
+     *
+     * @param application the application's MessageSource, or null
+     */
+    public static ErrorMessages ofDomains(MessageSource application) {
+        return new ErrorMessages(application, RequestShapeAdvice.domainBundles());
+    }
+
+    /**
+     * The domains' own, as one class loader has their files: DevTools restarts an application in a new one, and this
+     * class stays. No map by class loader, since the messages hold the one they are read from.
+     */
+    private record Domains(ClassLoader loader, Map<String, ErrorMessages> byName) {}
+
+    private static volatile Domains domains;
+
+    /** A domain's labels, its label bundle beside its message bundle: what an export and GET /schema/info say. */
+    @SuppressWarnings("ReferenceEquality") // the class loader itself
+    public static ErrorMessages ofDomain(String domain) {
+        ClassLoader loader = ClassUtils.getDefaultClassLoader();
+        Domains now = domains;
+        if (now == null || now.loader() != loader) {
+            now = new Domains(loader, new ConcurrentHashMap<String, ErrorMessages>());
+            domains = now;
+        }
+        // A language that has a label file alone counts as translated.
+        return now.byName()
+                .computeIfAbsent(
+                        domain, d -> new ErrorMessages(null, "i18n/" + d + "-messages", "i18n/" + d + "-labels"));
     }
 
     /** The end of a domain's message bundle name: i18n/shop-messages. */

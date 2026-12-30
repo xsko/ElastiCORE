@@ -21,7 +21,8 @@ Checks that the generated code is consistent before the build. It writes no file
 |------|------|------|
 | Stale (DSL changed, not regenerated) | `[ERROR]` + diff | Fails (exit 1) |
 | New file not generated | `[WARN]` | Fails (exit 1) |
-| File modified by the user | `[INFO]` skipped | Passes |
+| File modified by the user (a preserved block too) | the diff | Fails (exit 1) |
+| DSL warning | the warning | Fails (exit 1) |
 | Consistent (match) | `[OK]` | Passes |
 
 - Skips downloading remote (HTTP) resources and uses the local cache only
@@ -109,6 +110,8 @@ For details, see `elasticore-rule-guide.md`.
 - To regenerate: back up the file and delete it -> run `./gradlew elcore`
 
 ### Files you can and cannot edit
+In the 3.0 code you may edit every generated file: the next build merges your edit with the change of the model (`elasticore-env-guide.md` 9-2). The table is for 2.x code (`output = 'v2'`), which does not merge.
+
 | File | Editable |
 |------|---------------|
 | `*CoreService.java` | No - regenerated on every build |
@@ -428,7 +431,7 @@ The operators used by the runtime Query API.
 |----|-------------|------|
 | `EQ` | `equal` | Equal |
 | `NEQ` | `notEqual` | Not equal |
-| `LIKE` | `like` | LIKE search (`%value%`, case-sensitive). The v3 `@search(like)` of the DSL ignores case, so when you hand-write the same search, use `ILIKE` |
+| `LIKE` | `like` | LIKE search (`%value%`, case-sensitive). The v3 `@search(like)` of the DSL ignores case, so when you hand-write the same search, use `ILIKE`. A `%` or `_` in the value is a wildcard here and in the operators below; `@search` takes it as the character |
 | `NOT_LIKE` | `notLike` | NOT LIKE |
 | `STARTS_WITH` | `like` | Prefix match (`value%`) |
 | `ENDS_WITH` | `like` | Suffix match (`%value`) |
@@ -452,7 +455,7 @@ The operators used by the runtime Query API.
   **do not depend on a specific DB** (they are not the PostgreSQL-only `ILIKE`) and behave the same on every DB.
 - They have the **same SQL meaning** as the case-insensitive pattern of the DSL (`%__%`, a double underscore). Use them when you build
   conditions from parameters at runtime, not in a class declared in the DSL.
-- Example: `Q.VendorInfo.vendorName().where(Op.ILIKE, keyword)` - a partial search on English data that ignores case
+- Example: `Q.VendorInfo.vendorName(Op.ILIKE, keyword)` - a partial search on English data that ignores case
 
 ```java
 // case-insensitive partial search
@@ -489,7 +492,7 @@ JoinSpec<RentCompany> query = Q.$RentCompany.joinSpec();
 ```java
 .where(Q.RentCompany.comId(Op.EQ, "COM123"))
 .and(Q.RentCompany.status(Op.IN, List.of("ACTIVE", "PENDING")))
-.or(Q.RentCompany.comName(Op.LIKE, "%test%"))
+.or(Q.RentCompany.comName(Op.LIKE, "test"))
 ```
 
 ### Sorting
@@ -564,9 +567,8 @@ public class CustomerOrderSummary {   // filled by alias
 
 ### Subquery
 ```java
-.subquery(Q.RentCompany.getComId(), Op.IN,
-    SubQuery.select(Q.Order.getCompanyId())
-        .from(Order.class)
+.subquery(Q.RentCompany.getComId(), SubQuery.Op.IN,
+    SubQuery.select(Q.Order.getCompanyId())   // the entity comes from the field
         .where(Q.Order.status(Op.EQ, "COMPLETED")))
 ```
 
@@ -590,7 +592,7 @@ List<RentCompany> results = repository.findAll(query);
 
 // Via EntityManager (projection support)
 List<RentalDTO> dtos = query.findAll(em, RentalDTO.class);
-List<RentalDTO> paged = query.findAll(em, RentalDTO.class, pageable);
+Page<RentalDTO> paged = query.findAll(em, RentalDTO.class, pageable);
 List<Map<String, Object>> maps = query.findAllAsMap(em);
 List<RentalDTO> rows = query.list(em, RentalDTO.class);   // filled by alias, as a DBMS port's result
 long count = query.count(em);
@@ -670,7 +672,8 @@ int updatedCount = Q.Product.updateSpec()
 
 ### Safeguards
 - Calling `execute()` without a SET clause throws `IllegalStateException`
-- Calling `execute()` without a WHERE condition throws `IllegalArgumentException`
+- Calling `execute()` without a WHERE condition throws `IllegalArgumentException`. A condition that is left out because its value is
+  empty (`Q.Product.name(Op.EQ, name, true)`) does not count as one, nor does a condition that is always true (Since: 3.1.0)
 - To update the whole table, you must call `whereAll()` explicitly
 
 ---
@@ -712,7 +715,8 @@ int deletedCount = Q.Product.deleteSpec()
 ```
 
 ### Safeguards
-- Calling `execute()` without a WHERE condition throws `IllegalArgumentException`
+- Calling `execute()` without a WHERE condition throws `IllegalArgumentException`. A condition that is left out because its value is
+  empty (`Q.Product.name(Op.EQ, name, true)`) does not count as one, nor does a condition that is always true (Since: 3.1.0)
 - To delete the whole table, you must call `whereAll()` explicitly
 - You can check the number of rows to delete beforehand with `count()`
 
@@ -889,7 +893,7 @@ entity:
 ### Using projections
 - `select()` only the fields you need -> saves network and memory
 - `findAllAsMap(em)` -> returns Map<String, Object> without a DTO class
-- `findAll(em, DtoClass.class)` -> constructor-based DTO projection
+- `findAll(em, DtoClass.class)` -> the rows as DTOs, filled property by property (`Mapper.of`)
 
 ### Optimizing count queries
 - The generated `withJoinFetches()` and `JoinSpec.fetchJoin()` automatically leave JOIN FETCH out of count queries

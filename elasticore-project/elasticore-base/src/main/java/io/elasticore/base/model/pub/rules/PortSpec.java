@@ -177,6 +177,37 @@ public final class PortSpec {
         return typeName == null ? null : enumerations.get(simple(typeName));
     }
 
+    /** The classes the port runtime writes as one text, besides the enumerations (HttpServiceProxyFactory). */
+    private static final java.util.Set<String> TEXTS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "java.time.LocalDate",
+            "java.time.LocalDateTime",
+            "java.time.LocalTime",
+            "java.time.Instant",
+            "java.time.OffsetDateTime",
+            "java.time.OffsetTime",
+            "java.time.ZonedDateTime",
+            "java.time.Year",
+            "java.time.YearMonth",
+            "java.time.Duration",
+            "java.time.Period",
+            "java.time.DayOfWeek",
+            "java.time.Month",
+            "java.util.Date",
+            "java.sql.Date",
+            "java.sql.Timestamp",
+            "java.util.UUID",
+            "UUID"));
+
+    /**
+     * Whether the port runtime sends the parameter as its JSON text - a path variable, a query parameter, or the body
+     * where it is all a method sends: a date or time, an enumeration of the model or a UUID.
+     */
+    public boolean isText(String[] param) {
+        String t = Operation.typeOf(param).trim();
+        if (t.endsWith("[]") || t.indexOf('<') >= 0) return false;
+        return TEXTS.contains(t) || enumeration(t) != null;
+    }
+
     /** The types of what an object a method takes holds, for the ones a statement binds in a way of their own. */
     private final Map<String, String> properties = new java.util.LinkedHashMap<String, String>();
 

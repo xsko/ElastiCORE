@@ -6,7 +6,7 @@
 This is how you **add your team's rules** to the code that the DDD (hexagonal) bundle generates.
 Instead of editing generated files one by one, you add generation rules, so they apply the same way to every domain and every entity.
 
-**Before you read**: this guide assumes you have followed the examples of the "ElastiCORE Hexagonal ERP Guide" (Partner, Item, SalesOrder, Stock, Invoice).
+**Before you read**: the examples use a small ERP in the hexagonal architecture, with the roots Partner, Item, SalesOrder, Stock and Invoice. In your project, read your own roots for them.
 Every example here is added to that project, and a project built from only the code in this document was built and tested.
 It is written for Java; the differences in Kotlin are collected in chapter 10.
 
@@ -103,7 +103,7 @@ What happens when you edit a generated file by hand:
 
 | File | If you edit it by hand |
 |---|---|
-| The generator's (`entity`, `dto` ...) | The next generation **skips it and tells you** (`-Pforce` overwrites it). The edit stays out of step with the DSL, so use a rule for what you want to change |
+| The generator's (`entity`, `dto` ...) | The next generation **merges it**: your edit stays, and the change of the DSL comes in. Where both changed the same lines it leaves conflict marks (`-Pforce` overwrites the file). For the same edit in many files, use a rule |
 | The developer's (`behavior`, `control`, `service_extend` ...) | Left as it is. As long as you have never edited it, it is rewritten to follow the DSL |
 
 ---

@@ -20,7 +20,7 @@ import java.util.Map;
  *
  * <h3>Registration:</h3>
  * <p>Instances are created via {@link HttpTransformerFactory} which should be registered
- * as a Spring bean with ID: {@code {externalServiceId}.httpTransformFactory}</p>
+ * as a Spring bean with ID: {@code {externalServiceId}.httpTransformerFactory}</p>
  *
  * @author ElastiCore Framework
  * @since 1.0

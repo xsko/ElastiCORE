@@ -192,6 +192,17 @@ public class FieldCryptoTest {
         assertThrows(IllegalStateException.class, () -> crypto(q));
     }
 
+    /** It was found when the first old row was read, long after the start. */
+    @Test
+    public void aMalformedEarlierKeyStopsAtOnceToo() {
+        for (int n = 1; n <= 9; n++) {
+            Map<String, String> p = keys();
+            p.put(FieldCrypto.KEYS + "v" + n, "*not base64*");
+            IllegalStateException bad = assertThrows(IllegalStateException.class, () -> crypto(p));
+            assertTrue(bad.getMessage().startsWith("elasticore.crypto.keys.v" + n + " is no base64"), bad.getMessage());
+        }
+    }
+
     private static void assertFalse(boolean condition, String message) {
         org.junit.jupiter.api.Assertions.assertFalse(condition, message);
     }

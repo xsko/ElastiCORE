@@ -3,6 +3,8 @@ package io.elasticore.springboot3.dbms;
 import io.elasticore.runtime.port.DbmsService;
 import io.elasticore.springboot3.bean.ApplicationContextProvider;
 import io.elasticore.springboot3.util.ReflectUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
@@ -32,6 +34,8 @@ import org.springframework.data.domain.Pageable;
  * @since 1.0
  */
 public class DbmsServiceProxyFactory {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DbmsServiceProxyFactory.class);
 
     /**
      * Creates a dynamic proxy instance for the specified service interface.
@@ -98,7 +102,7 @@ public class DbmsServiceProxyFactory {
                 try {
                     applicationContext = ApplicationContextProvider.getApplicationContext();
                 }catch (Throwable e) {
-                    e.printStackTrace();
+                    LOG.warn("No application context to look for the SQL executor in", e);
                 }
             }
 
@@ -415,7 +419,7 @@ public class DbmsServiceProxyFactory {
                 if (typeArgs.length > 0 && typeArgs[0] instanceof Class<?>) {
                     return (Class<?>) typeArgs[0]; // Extracts the generic type (e.g., TestDTO)
                 } else {
-                    System.out.println("[LOG] Generic type is not a concrete class: " + typeArgs[0].getTypeName());
+                    LOG.debug("{} names no class to fill the rows of", genericType);
                 }
             }
             return null; // No generic type found

@@ -339,7 +339,7 @@ class WrittenRowTest {
         assertThatThrownBy(() -> RowKey.required("shop", "a", "no", null))
                 .isInstanceOfSatisfying(BadRequestException.class, e -> {
                     assertThat(e.getCode()).isEqualTo("key.required");
-                    assertThat(e.getMessage()).isEqualTo("no is missing: it says which row to update");
+                    assertThat(e.getMessage()).isEqualTo("no is missing: it says which row is meant");
                     assertThat(e.getArgs()).containsExactly("no");
                 });
         RowKey.rows(List.of("a", "b"));

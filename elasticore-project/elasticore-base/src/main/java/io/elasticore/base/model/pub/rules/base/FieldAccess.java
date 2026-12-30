@@ -147,6 +147,16 @@ public final class FieldAccess {
         return nativeLines(f, inAValue(f));
     }
 
+    /**
+     * A value no answer shows a part of is written as {}: Jackson refuses a class with nothing to write unless it
+     * carries an annotation at run time, and outside JPA the class had none.
+     */
+    public static void answerable(EntitySpec e, SourceCode c) {
+        if (!e.hasMeta("embeddable")) return;
+        for (FieldSpec f : e.allFields()) if (of(f, null).shown) return;
+        c.ensureClassAnnotation(AnnoCode.of("com.fasterxml.jackson.annotation.JsonAutoDetect"));
+    }
+
     private static boolean inAValue(FieldSpec f) {
         return f.entity() != null && f.entity().hasMeta("embeddable");
     }

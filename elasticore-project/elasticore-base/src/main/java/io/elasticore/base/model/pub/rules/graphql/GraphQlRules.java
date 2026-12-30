@@ -233,14 +233,16 @@ public class GraphQlRules implements CodeRules, ArtifactContributor {
 
     /** create and update: the DTO, validated as the REST API validates its body. */
     private static String write(boolean kotlin, String op, String dto, String call, String input) {
+        // An update may send a part, as over REST: the service checks what is there.
+        String valid = "save".equals(call) ? "@Valid " : "";
         return kotlin
                 ? String.format(
-                        "    @MutationMapping(\"%s\")%n    fun %s(@Argument(\"input\") @Valid @NotNull input: %s): %s? = service.%s(%s)",
-                        op, op, dto, dto, call, input)
+                        "    @MutationMapping(\"%s\")%n    fun %s(@Argument(\"input\") %s@NotNull input: %s): %s? = service.%s(%s)",
+                        op, op, valid, dto, dto, call, input)
                 : String.format(
-                        "    @MutationMapping(\"%s\")%n    public %s %s(@Argument(\"input\") @Valid @NotNull %s input) {%n"
+                        "    @MutationMapping(\"%s\")%n    public %s %s(@Argument(\"input\") %s@NotNull %s input) {%n"
                                 + "        return service.%s(%s);%n    }",
-                        op, dto, op, dto, call, input);
+                        op, dto, op, valid, dto, call, input);
     }
 
     /** The key as arguments, every @id field in order - a composite key is several. */

@@ -6,7 +6,9 @@
 *: are not in
 
 # What the model is wrong in on purpose, or says for one combination alone.
+*: has no version, so two commands given at once may both pass
 account.yml: Signer: MongoDB has no unique index for the login
+carton.yml: Counterfoil.counterfoilId, rev: @primitive is not read
 crew.yml: Hand.pin is not written from a DTO
 crew.yml: Hand.grade is not written from a DTO
 deed.yml: Terms.closedAt @stamp: Terms has no states:

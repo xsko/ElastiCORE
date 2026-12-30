@@ -139,7 +139,7 @@ public class TypeInfo {
 
         // Words the DSL documents for a type it knows by another name.
         if (!isGenericType) {
-            String alias = ALIASES.get(baseTypeName.toLowerCase());
+            String alias = ALIASES.get(baseTypeName.toLowerCase(java.util.Locale.ROOT));
             if (alias != null) baseTypeName = alias;
         }
 
@@ -269,7 +269,7 @@ public class TypeInfo {
     public boolean isTypeParameterBaseType() {
         if(typeParameterName==null || typeParameterName.isEmpty())
             return false;
-        String typeNm = typeParameterName.toLowerCase();
+        String typeNm = typeParameterName.toLowerCase(java.util.Locale.ROOT);
         if("string".equals(typeNm) || "integer".equals(typeNm) || "long".equals(typeNm)) {
             return true;
         }

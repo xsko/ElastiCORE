@@ -169,7 +169,7 @@ final class OssieMetrics {
     private Metric aggregate(String name, String text, String label, List<String> terms, String line) {
         Matcher a = AGGREGATE.matcher(text);
         if (!a.matches()) return null;
-        String fn = a.group(1).toUpperCase();
+        String fn = a.group(1).toUpperCase(java.util.Locale.ROOT);
         boolean distinct = a.group(2) != null;
         String entity = a.group(3);
         String field = a.group(4);
@@ -188,11 +188,16 @@ final class OssieMetrics {
             column = model.column(entity, field);
             if (column == null) return fail(name, model.noColumn(entity, field));
         } else if (!"COUNT".equals(fn)) {
-            return fail(name, fn.toLowerCase() + " needs a field: " + fn.toLowerCase() + "(" + entity + ".field)");
+            return fail(
+                    name,
+                    fn.toLowerCase(java.util.Locale.ROOT) + " needs a field: " + fn.toLowerCase(java.util.Locale.ROOT)
+                            + "(" + entity + ".field)");
         }
         if (("SUM".equals(fn) || "AVG".equals(fn)) && !NUMBERS.contains(String.valueOf(model.datatype(entity, field)))) {
-            return fail(name, fn.toLowerCase() + " needs a number, and " + entity + "." + field + " is "
-                    + model.datatype(entity, field));
+            return fail(
+                    name,
+                    fn.toLowerCase(java.util.Locale.ROOT) + " needs a number, and " + entity + "." + field + " is "
+                            + model.datatype(entity, field));
         }
 
         String condition = null;
@@ -352,7 +357,8 @@ final class OssieMetrics {
     private String literal(String metric, String entity, String field, String value) {
         String sqlValue;
         if (value.matches("-?\\d+(\\.\\d+)?")) sqlValue = value;
-        else if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) sqlValue = value.toUpperCase();
+        else if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false"))
+            sqlValue = value.toUpperCase(java.util.Locale.ROOT);
         else if (value.length() >= 2 && value.startsWith("'") && value.endsWith("'")) {
             String inner = value.substring(1, value.length() - 1);
             // A quote inside must be doubled; one alone means more than one value was written.

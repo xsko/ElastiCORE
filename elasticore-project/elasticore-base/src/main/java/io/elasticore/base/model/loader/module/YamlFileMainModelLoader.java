@@ -80,7 +80,8 @@ public class YamlFileMainModelLoader implements MainModelLoader {
                 //   (b) this domain is excluded by the -Pdomain filter.
                 // Both cases still need the DSL contents for model aggregation, but must not
                 // touch the remote endpoint or modify the cached file.
-                if (isHttp && (ConsoleLog.isValidationMode() || domainExcludedByFilter)) {
+                if (isHttp) downloaded.add("model-" + (i + 1) + ".yml");
+                if (isHttp && (ConsoleLog.isValidationMode() || writesNothing() || domainExcludedByFilter)) {
                     File resourceDir = new File(context.getBaseFilePath(), "_resource");
                     File cachedFile = new File(resourceDir, "model-" + (i + 1) + ".yml");
                     if (cachedFile.exists()) {
@@ -111,6 +112,7 @@ public class YamlFileMainModelLoader implements MainModelLoader {
 
 
         File f = new File(templateFileDirPath);
+        resourceDir = new File(context.getBaseFilePath(), "_resource");
         loadData(f, fileSources);
         for (int i = 0; i < fileSources.size(); i++) {
             fileSources.set(i, shaped(context.getDomainId(), fileSources.get(i)));
@@ -291,10 +293,28 @@ public class YamlFileMainModelLoader implements MainModelLoader {
         return conn.getInputStream();
     }
 
+    /** The copies of the addresses resource: names now, and the folder they are in. */
+    private final java.util.Set<String> downloaded = new java.util.HashSet<String>();
 
+    private File resourceDir;
+
+    /** The checks of the 3.0 code (elcoreValidate, elcoreMigrationCheck): they say they write nothing. */
+    private static boolean writesNothing() {
+        return Boolean.getBoolean("elasticore.validate") || Boolean.getBoolean("elasticore.migration.check");
+    }
+
+    /** The copy of an address taken out of resource:, which the folder still has; the 2.x generator reads it. */
+    private boolean noLongerNamed(File f) {
+        return io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()
+                && resourceDir != null
+                && f.getName().matches("model-\\d+\\.yml")
+                && !downloaded.contains(f.getName())
+                && resourceDir.getAbsoluteFile().equals(f.getAbsoluteFile().getParentFile());
+    }
 
     private void loadData(File f, List<FileSource> fileSources) {
 
+        if (noLongerNamed(f)) return;
         if (f.isDirectory()) {
             File[] files = FileOrder.list(f);
             for (File chidFile : files) {

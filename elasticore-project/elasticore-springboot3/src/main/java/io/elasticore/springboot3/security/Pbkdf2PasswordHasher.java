@@ -23,9 +23,9 @@ public class Pbkdf2PasswordHasher implements PasswordHasher {
     private final int iterations;
     private final SecureRandom random = new SecureRandom();
 
-    /** 310,000 iterations, OWASP's figure for this algorithm. */
+    /** 600,000 iterations, OWASP's figure for this algorithm since 2023. */
     public Pbkdf2PasswordHasher() {
-        this(310_000);
+        this(600_000);
     }
 
     public Pbkdf2PasswordHasher(int iterations) {

@@ -921,6 +921,24 @@ public class OwnDomainFirstTest {
             assertFalse(log.contains(said), at + ", " + said + ":\n" + log);
     }
 
+    /** The same of a field an entity takes from a parent of the other domain (issue 607). */
+    @Test
+    public void anInheritedFieldOfATypeBothDeclareIsSaid() throws Exception {
+        String house = "  Warehouse:\n    meta: entity @root @editable\n    fields: { %s: long @id @sequence }\n";
+        String stock =
+                "entity:\n  Shipped:\n    meta: entity @abstract\n    fields: { origin: Warehouse @ManyToOne @readonly }\n"
+                        + String.format(house, "warehouseNo");
+        String sales = "entity:\n  Invoice:\n    meta: entity @root @editable @expose(20) @extend(Shipped)\n"
+                + "    fields: { invoiceId: long @id @sequence }\n";
+        String said = "[sales] Invoice.origin: inherited from stock:Shipped, whose Warehouse is the one of stock, and"
+                + " Warehouse is the one of sales here: the DTO and the mapper of Invoice do not compile - rename one of the"
+                + " two Warehouse";
+        generate("mybatis/java/layered", "stock", stock, "sales", sales + String.format(house, "warehouseId"));
+        assertTrue(log.contains(said), log);
+        generate("mybatis/java/layered", "stock", stock, "sales", sales);
+        assertFalse(log.contains("inherited from stock"), log);
+    }
+
     /** A field copied from a model of another domain, whose type both declare, has this domain's: that is said. */
     @Test
     public void aCopiedFieldOfATypeBothDeclareIsSaid() throws Exception {

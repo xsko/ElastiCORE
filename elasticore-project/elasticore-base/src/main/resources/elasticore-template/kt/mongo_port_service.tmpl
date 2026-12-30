@@ -219,7 +219,9 @@ open class ${className}(
      */
     ${transactional}public open fun delete(dtoList: List<${keyDtoClassName}>): List<Boolean> {
         val result = ArrayList<Boolean>()
+        io.elasticore.springboot3.validation.RowKey.rows(dtoList)
         for (dto in dtoList) {
+            ${keyRequired}
             result.add(this.deleteById(${pkDtoParamInfo}))
         }
         return result

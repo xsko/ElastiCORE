@@ -1064,6 +1064,7 @@ public class MapperBaseRules implements CodeRules {
                 }
             } else if (pk != null && pk.equals(childField)) {
                 if (inverseKey) continue;
+                if (closedByBehavior(code, relation)) continue;
                 // A member held as the root's own is written through its DTO, and its key is never the request's:
                 // it would hand the root another root's row, to be written next.
                 if (code.isWrittenByRoot(relField)) continue;
@@ -1077,7 +1078,7 @@ public class MapperBaseRules implements CodeRules {
                             .contains(childField)) {
                 // A part of a key of several fields says which row the relation points at, with the others; it is never
                 // written into the row there is.
-                if (inverseKey || code.isWrittenByRoot(relField)) continue;
+                if (inverseKey || code.isWrittenByRoot(relField) || closedByBehavior(code, relation)) continue;
                 compositeWriteBack(code, e, f, relField, childField, relType);
             } else {
                 // Not the relation's key, so this would edit the related row
@@ -1608,6 +1609,17 @@ public class MapperBaseRules implements CodeRules {
             default:
                 return simple.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + simple.substring(1);
         }
+    }
+
+    /**
+     * A relation changed through the behaviour class alone (@behavior): its setter is closed to the mapper. One closed
+     * for the row it points at, which others may not write, is still pointed at by its key.
+     */
+    private static boolean closedByBehavior(SourceCode code, FieldSpec relation) {
+        return !code.compatible()
+                && relation != null
+                && relation.hasDsl("behavior")
+                && code.isSystemManaged(relation.name());
     }
 
     private static String compatibleOrNull(SourceCode code, String value) {

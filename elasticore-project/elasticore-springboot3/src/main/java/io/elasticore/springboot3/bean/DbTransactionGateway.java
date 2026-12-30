@@ -1,17 +1,18 @@
 package io.elasticore.springboot3.bean;
 
 
-import io.elasticore.runtime.port.DbmsService;
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
 import jakarta.persistence.*;
+import org.hibernate.query.SelectionQuery;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.jpa.EntityManagerFactoryUtils;
+import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.*;
-import java.lang.reflect.InvocationTargetException;
 import java.util.*;
+import java.util.function.IntSupplier;
 
 /**
  * Transaction Gateway Service for executing dynamic queries with multiple data sources.
@@ -96,79 +97,72 @@ public class DbTransactionGateway extends SqlPortGateway {
         return ((Number) countQuery.getSingleResult()).longValue();
     }
 
+    /** JPQL has no derived table: Hibernate counts the query's rows itself. */
+    @Override
+    protected long count(SqlQueryInfo entry, String sql, Object input, String dataSource) {
+        if (entry.getNativeQuery()) return super.count(entry, sql, input, dataSource);
+        Query query = getEntityManager(dataSource).createQuery(sql, Tuple.class);
+        bindQueryParameters(query, sql, input, false);
+        return query.unwrap(SelectionQuery.class).getResultCount();
+    }
+
     @Override
     protected int update(String sql, Object input, String dataSource) {
-        Query query = getEntityManager(dataSource).createNativeQuery(sql);
-        bindQueryParameters(query, sql, input, true);
+        return update(sql, true, input, dataSource);
+    }
+
+    @Override
+    protected int update(SqlQueryInfo entry, String sql, Object input, String dataSource) {
+        return update(sql, entry.getNativeQuery(), input, dataSource);
+    }
+
+    private int update(String sql, boolean nativeQuery, Object input, String dataSource) {
+        EntityManager entityManager = getEntityManager(dataSource);
+        Query query = nativeQuery ? entityManager.createNativeQuery(sql) : entityManager.createQuery(sql);
+        bindQueryParameters(query, sql, input, nativeQuery);
         return query.executeUpdate();
     }
 
-
     /**
-     * Executes an update, insert, or delete operation once per element of the input list
-     * within a single transaction. Each element of the list is used as the parameter
-     * source for one execution of the SQL, and the affected row counts are summed.
-     *
-     * <p>For static SQL (no inline substitution or conditional blocks), the Query object
+     * For static SQL (no inline substitution or conditional blocks), the Query object
      * is created once and only the parameters are rebound for each element. For dynamic
      * SQL, the query is processed and created per element because the resulting SQL
-     * may differ depending on the element values.</p>
-     *
-     * @param dbmsSvcMeta the DBMS service metadata configuration
-     * @param methodName the name of the method/operation to execute
-     * @param inputList the list of parameter source objects, one per execution
-     * @return the total number of rows affected by all executions
-     * @throws IOException if an I/O error occurs during execution
-     * @throws InvocationTargetException if the underlying method throws an exception
-     * @throws NoSuchMethodException if the specified method cannot be found
+     * may differ depending on the element values.
      */
     @Override
-    @Transactional
-    public int executeBatchUpdate(DbmsService dbmsSvcMeta, String methodName, List<?> inputList) throws IOException, InvocationTargetException, NoSuchMethodException {
-        if (inputList == null || inputList.isEmpty())
-            return 0;
-
-        String dataSource = dbmsSvcMeta.datasource();
-        EntityManager entityManager = getEntityManager(dataSource);
-        SqlQueryInfo entry = findSqlQueryInfo(dbmsSvcMeta, methodName);
-        if (entry == null) {
-            throw new RuntimeException("Process ID not found: " + dbmsSvcMeta.id() + "." + methodName);
-        }
-
+    protected int updateEach(SqlQueryInfo entry, List<?> inputList, String dataSource) {
         String rawSql = entry.getSql();
-        boolean isDynamicSql = rawSql.indexOf("${") >= 0 || rawSql.indexOf("/* if") >= 0;
-
+        if (!entry.getNativeQuery() || rawSql.indexOf("${") >= 0 || rawSql.indexOf("/* if") >= 0) {
+            return super.updateEach(entry, inputList, dataSource);
+        }
         int total = 0;
-        if (!isDynamicSql) {
-            // Static SQL: create the query once and rebind parameters for each element
-            Query query = entityManager.createNativeQuery(rawSql);
-            for (Object item : inputList) {
-                if (item == null)
-                    continue;
-                bindQueryParameters(query, rawSql, item, true);
-                total += query.executeUpdate();
-            }
-        } else {
-            // Dynamic SQL: conditional blocks or inline substitution may differ per element
-            for (Object item : inputList) {
-                if (item == null)
-                    continue;
-                String processedQuery = processConditionalQuery(rawSql, item);
-                Query query = entityManager.createNativeQuery(processedQuery);
-                bindQueryParameters(query, processedQuery, item, true);
-                total += query.executeUpdate();
-            }
+        Query query = getEntityManager(dataSource).createNativeQuery(rawSql);
+        for (Object item : inputList) {
+            if (item == null) continue;
+            bindQueryParameters(query, rawSql, item, true);
+            total += query.executeUpdate();
         }
         return total;
     }
 
-    private EntityManager getEntityManager(String dataSource) {
-        if (dataSource == null || dataSource.isEmpty()) {
-            dataSource = "primary";
-        }
+    /** An EntityManager of another factory is in no transaction the application's own one opened. */
+    @Override
+    protected int inTransaction(String dataSource, IntSupplier writes) {
+        EntityManager entityManager = getEntityManager(dataSource);
+        if (entityManager != null && entityManager.isJoinedToTransaction()) return writes.getAsInt();
+        Integer changed = new TransactionTemplate(new JpaTransactionManager(factory(dataSource)))
+                .execute(status -> writes.getAsInt());
+        return changed == null ? 0 : changed;
+    }
 
-        EntityManagerFactory emf = entityManagerFactories.getOrDefault(dataSource, defaultEntityManagerFactory);
-        return EntityManagerFactoryUtils.getTransactionalEntityManager(emf);
+    private EntityManagerFactory factory(String dataSource) {
+        if (dataSource == null || dataSource.isEmpty()) return defaultEntityManagerFactory;
+        EntityManagerFactory named = entityManagerFactories.get(dataSource);
+        return named != null ? named : unknown(dataSource, entityManagerFactories, defaultEntityManagerFactory);
+    }
+
+    private EntityManager getEntityManager(String dataSource) {
+        return EntityManagerFactoryUtils.getTransactionalEntityManager(factory(dataSource));
     }
 
     /**

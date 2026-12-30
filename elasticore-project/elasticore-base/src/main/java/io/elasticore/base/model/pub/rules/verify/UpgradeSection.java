@@ -69,6 +69,11 @@ final class UpgradeSection {
     final List<String> texts = new ArrayList<String>();
 
     final Map<String, String> lifecycles = new LinkedHashMap<String, String>();
+
+    /** The project's own methods with a command's name, and its own lines that set a state on a DTO. */
+    final List<String> commandClashes = new ArrayList<String>();
+
+    final List<String> stateWrites = new ArrayList<String>();
     final Map<String, String> wordsSearches = new LinkedHashMap<String, String>();
     final Map<String, String> grpcClients = new LinkedHashMap<String, String>();
     final Map<String, String> transients = new LinkedHashMap<String, String>();
@@ -134,13 +139,7 @@ final class UpgradeSection {
                         + " type:",
                 grpc);
 
-        List<String> inverse = new ArrayList<String>();
-        for (Map.Entry<String, String> en : inverseOneToOnes.entrySet()) {
-            String[] v = en.getValue().split("\t", -1);
-            inverse.add("`" + en.getKey() + "`: no column of its own in `" + v[0] + "` any more; the relation is the"
-                    + " key column of `" + (v.length > 1 ? v[1] : "") + "`");
-        }
-        item(b, ONE_TO_ONE, "Copy the data to the owning side before you drop the old column:", inverse);
+        item(b, ONE_TO_ONE, INVERSE_SAYS, inverseColumns(inverseOneToOnes));
 
         item(
                 b,
@@ -160,6 +159,21 @@ final class UpgradeSection {
                     + (v.length > 1 && !v[1].isEmpty() ? "; no longer written by a request: " + backquoted(v[1]) : ""));
         }
         item(b, LIFECYCLE, "A client that changed the state with an update calls the command instead:", moves);
+        more(
+                b,
+                "Services of yours that declare a method with a command's name. The generated one is public and returns the"
+                        + " DTO: yours with the same parameters does not compile, or takes its place without its checks"
+                        + " - remove it, or rename it. A controller of your own at `POST /{id}/<command>` goes too:",
+                commandClashes);
+        more(
+                b,
+                "Lines that set the state on a DTO, which a save or an update no longer stores - call the command:",
+                stateWrites);
+        if (!moves.isEmpty()) {
+            b.append(
+                            "\nA row made before without a state has none, and every command refuses it: set the column to the")
+                    .append(" initial state in SQL.\n");
+        }
 
         List<String> rows = new ArrayList<String>();
         for (Map.Entry<String, String> en : carriedRows.entrySet()) {
@@ -195,7 +209,7 @@ final class UpgradeSection {
                     .append(SEARCH)
                     .append("\n\n")
                     .append("Not compared: the project has no `.elasticore/generated-base.zip` (merge = false). After"
-                            + " the build, read the diff of the `*SrchDTO` files.\n");
+                            + " the build, read the diff of the search DTO files.\n");
         }
 
         List<String> words = new ArrayList<String>();
@@ -277,6 +291,27 @@ final class UpgradeSection {
             + " 3.0 code reads none there, so what it did is\ngone: an API, a guard, a column. Write it before the"
             + " `--` where it is meant, or without the `@`:";
 
+    private static final String INVERSE_SAYS = "Copy the data to the owning side before you drop the old column:";
+
+    /** The inverse sides of the one-to-one relations recorded, a line each. */
+    private static List<String> inverseColumns(Map<String, String> recorded) {
+        List<String> out = new ArrayList<String>();
+        for (Map.Entry<String, String> en : recorded.entrySet()) {
+            String[] v = en.getValue().split("\t", -1);
+            out.add("`" + en.getKey() + "`: no column of its own in `" + v[0] + "` any more; the relation is the"
+                    + " key column of `" + (v.length > 1 ? v[1] : "") + "`");
+        }
+        return out;
+    }
+
+    /** The same as a section of its own, for a project that 2.x generated: 2.x gave both sides a column too. */
+    static String inverseSection(Map<String, String> recorded) {
+        if (recorded.isEmpty()) return "";
+        StringBuilder b = new StringBuilder();
+        item(b, ONE_TO_ONE, INVERSE_SAYS, inverseColumns(recorded));
+        return b.toString();
+    }
+
     /** The same as a section of its own, for a project that 2.x generated. */
     static String textSection(List<String> texts) {
         StringBuilder b = new StringBuilder();
@@ -310,6 +345,13 @@ final class UpgradeSection {
             return;
         }
         b.append(what).append("\n\n");
+        for (String i : items) b.append("- ").append(i).append('\n');
+    }
+
+    /** A second list of an item, where there is anything to list. */
+    private static void more(StringBuilder b, String what, List<String> items) {
+        if (items.isEmpty()) return;
+        b.append('\n').append(what).append("\n\n");
         for (String i : items) b.append("- ").append(i).append('\n');
     }
 
@@ -374,17 +416,17 @@ final class UpgradeSection {
         return out;
     }
 
-    /** Whether a cache key names a search DTO source. */
-    static boolean isSearchDto(String key) {
-        return key.endsWith("SrchDTO.java") || key.endsWith("SrchDTO.kt");
+    /** Whether a cache key names a source whose properties are read. */
+    private static boolean isSource(String key) {
+        return key.endsWith(".java") || key.endsWith(".kt");
     }
 
     /**
      * What a search DTO gains and loses against the base 3.0 wrote, or null when its properties are the same - or
-     * there is no base, or it is no search DTO.
+     * there is no base. Which files are search DTOs, the run knows: one the DSL declares is not called XxxSrchDTO.
      */
     static String searchDtoChange(String key, String base, String generated) {
-        if (base == null || generated == null || !isSearchDto(key)) return null;
+        if (base == null || generated == null || !isSource(key)) return null;
         List<String> gained = missing(key, generated, base);
         List<String> lost = missing(key, base, generated);
         if (gained.isEmpty() && lost.isEmpty()) return null;
@@ -410,7 +452,7 @@ final class UpgradeSection {
 
     /** What the build that takes a property off a search DTO says of it, or null: no request is refused for it. */
     static String lostFromSearch(String key, String base, String generated) {
-        if (base == null || generated == null || !isSearchDto(key)) return null;
+        if (base == null || generated == null || !isSource(key)) return null;
         List<String> lost = missing(key, base, generated);
         return lost.isEmpty()
                 ? null
@@ -441,6 +483,16 @@ final class UpgradeSection {
      */
     static List<String> hookClashes(Map<String, String> hooks, Map<String, String> sources) {
         return clashes(hooks, sources, (method, kotlin) -> method[1]);
+    }
+
+    /** The same for the commands of a layered lifecycle. commands: Entity#command -> the DTO it answers. */
+    static List<String> commandClashes(Map<String, String> commands, Map<String, String> sources) {
+        return clashes(
+                commands,
+                sources,
+                (method, kotlin) -> kotlin
+                        ? "fun " + method[0] + "(id): " + method[1]
+                        : "public " + method[1] + " " + method[0] + "(id)");
     }
 
     /** signature: the generated method's, from its name and the value recorded for it, and whether the source is Kotlin. */

@@ -3,6 +3,7 @@ package ${packageName}
 ${importList}
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
 import org.springframework.beans.factory.ObjectProvider
 import java.time.Instant
 import org.springframework.stereotype.Component
@@ -21,8 +22,16 @@ class ${className}(
     mapper: ObjectProvider<ObjectMapper>
 ) {
 
-    /** The application's ObjectMapper where there is one; a plain one with the classpath's modules otherwise. */
-    private val json: ObjectMapper = mapper.getIfAvailable { ObjectMapper().findAndRegisterModules() }
+    /**
+     * The application's ObjectMapper where there is one; a plain one with the classpath's modules otherwise, which
+     * writes a date as text too.
+     */
+    private val json: ObjectMapper = mapper.getIfAvailable {
+        ObjectMapper()
+            .findAndRegisterModules()
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
+    }
 
     ${handlerList}
     private fun record(aggregateType: String, aggregateId: Any?, event: Any, occurredOn: Instant?) {

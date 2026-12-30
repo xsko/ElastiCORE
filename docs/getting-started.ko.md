@@ -174,5 +174,5 @@ CI 에서는 `build` 앞에 `./gradlew elcoreValidate -Pstrict` 를 둡니다: D
 
 ## ElastiCORE 를 소스에서 빌드하기
 
-이 저장소를 받아 `./gradlew publishToMavenLocal` 을 실행하고(JDK 17~22, 컴파일에 쓰는 JDK 8·17 툴체인이 없으면
+이 저장소를 받아 `./gradlew publishToMavenLocal` 을 실행하고(JDK 17~24, 컴파일에 쓰는 JDK 8·17 툴체인이 없으면
 내려받습니다) 내 프로젝트의 두 저장소 목록 맨 앞에 `mavenLocal()` 을 넣습니다.

@@ -19,7 +19,8 @@ on:
   # The nightly run, on main: a pull request of more than 400 changed library
   # lines mutates a sample of them (gradle/quality.gradle, mutationLines); this
   # mutates every line merged since the last successful nightly run, with every
-  # mutation of each. Only the mutation job runs.
+  # mutation of each - 4000 of them, spread over all, where there are more: one
+  # night cut off left its lines to the next, and no night ended after it. Only the mutation job runs.
   schedule:
     - cron: '23 18 * * *'
 
@@ -117,7 +118,7 @@ jobs:
   # (diffMutation, PIT with the changed-lines filter of elasticore-quality-tools).
   # A line no test runs is the coverage step's, in 'build'.
   # The nightly run (schedule, or a dispatch with full) mutates every changed
-  # line, with every mutation of each, since the last successful nightly run.
+  # line up to 4000, with every mutation of each, since the last successful nightly run.
   # Eight jobs, each with an eighth of the lines (-PmutationShard); 'mutation' below reads their results and gives the
   # verdict. In one job a large change took 2 h 46 min.
   mutation-share:
@@ -175,7 +176,7 @@ jobs:
       - name: Tests detect the mutations of the changed library lines
         env:
           ORG_GRADLE_PROJECT_diffBase: ${{ steps.nightly.outputs.base || inputs.base }}
-          ORG_GRADLE_PROJECT_mutationLines: ${{ steps.nightly.outputs.base && '0' || '' }}
+          ORG_GRADLE_PROJECT_mutationLines: ${{ steps.nightly.outputs.base && '4000' || '' }}
           ORG_GRADLE_PROJECT_mutationsPerLine: ${{ steps.nightly.outputs.base && '0' || '' }}
           ORG_GRADLE_PROJECT_mutationTestSeconds: ${{ steps.nightly.outputs.base && '0' || '' }}
           SHARE: ${{ matrix.share }}
@@ -208,7 +209,7 @@ jobs:
           RESULT: ${{ needs.mutation-share.result }}
         run: |
           if [ "$RESULT" != success ]; then
-            echo "::error title=Mutation testing::A share of the mutations did not run to its end ($RESULT) - see 'Mutations n of 5'"
+            echo "::error title=Mutation testing::A share of the mutations did not run to its end ($RESULT) - see 'Mutations n of 8'"
             exit 1
           fi
 

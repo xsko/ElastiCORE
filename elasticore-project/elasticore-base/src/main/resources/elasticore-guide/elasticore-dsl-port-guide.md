@@ -135,6 +135,9 @@ port:
     method and the parameter, and nothing is sent. Check a value a client sent before the call; if you do not, your API answers 500
   - In the query (`@get("/search?type={type}")`) it is the value of that parameter, encoded too
 - Anything else: sent as a query parameter
+- A date or time, an enumeration and a UUID are values, not objects: in the path where the URL has `{paramName}`, else in the
+  query, written as the DTO's JSON writes them (`2026-10-03`, an enumeration by its `@json` value). Where it is all a
+  request other than a GET sends, it is the JSON body (Since: 3.1.0)
 - An argument that is null: a simple value stays out of the query, and the object beside it is still sent
 - The object of a GET is sent as query parameters, each under its JSON name: a list is one parameter for each element
   (`tags=a&tags=b`), and a date is the text the DTO's JSON has (`2026-12-12`). A null field is left out, and so is a
@@ -173,6 +176,10 @@ Property keys follow the pattern `{domainName}.{PortServiceName}.{propertyName}`
 | `readTimeout` | `90000` | Response read timeout (ms) |
 | `writeTimeout` | `90000` | Request write timeout (ms) |
 | `responseTimeout` | `60000` | Overall response timeout (ms) |
+| `max-in-memory-size` | `16MB` | The largest answer that is read: a size such as `64MB`, or `-1` for any size. For all ports: `elasticore.http.max-in-memory-size` (Since: 3.1.0) |
+
+Each setting may be written in kebab case too (`connect-timeout`, `api-key`, `ignore-ssl`), for a port and for
+`elasticore.http`. Where both are set, the camel-case one counts (Since: 3.1.0).
 
 #### application.yml example
 
@@ -258,7 +265,7 @@ The priority of the authentication properties:
 2. `authKey` -> sets the `Authorization: {authKey}` header (raw)
 3. An `HttpAuthProvider` instance in the method arguments
 4. Spring bean `{id}.httpAuthProvider`
-5. Spring bean `{id}.httpTransformFactory`
+5. Spring bean `{id}.httpTransformerFactory` (`{id}.httpTransformFactory` is found too, since 3.1.0; before, only the first name was)
 
 #### Timeout settings in detail
 
@@ -270,6 +277,8 @@ They apply to both the WebClient (Reactor Netty) path and the RestTemplate (Mult
 2. **DSL `@timeout` annotation value** - the per-port default baked into the port definition
 3. **Global runtime property** - `elasticore.http.{connectTimeout|readTimeout|writeTimeout|responseTimeout}` (the base for all ports)
 4. **Framework default** - connect=10000, read=90000, write=90000, response=60000
+
+1 and 3 are read in kebab case as well (`connect-timeout`); at each of the two the camel-case key comes first.
 
 In other words, **the global value (`elasticore.http.*`) is the base, and the per-port value (DSL or property) overrides it.**
 If the same port has both a DSL `@timeout` value and a per-port property, **the property wins** (so you can adjust it in operation without a rebuild).
@@ -489,9 +498,13 @@ public interface CreditCheckPort {
 |---|---|
 | Simple value (string, number, boolean) that is in the URL as `{name}` | Path, as one encoded segment (null, empty, `.` and `..` are refused) |
 | Any other simple value | Query parameter (none if null) |
+| A date or time, an enumeration, a UUID | As a simple value, written as the JSON writes it; the JSON body where it is all a request other than a GET sends (Since: 3.1.0) |
 | Object, GET | The object's properties as query parameters (null excluded, collections repeated) |
 | Object, any other method | JSON body (no body if null) |
 | Object, `multipart/form-data` + `@contentType` | Part |
+
+The method keeps the types of the model. Where a value is sent as its JSON text, that method is a default one (in Kotlin a
+method with a body) that calls `<method>Exchange` with `HttpQuery.text(day)`, as the search DTO above does with `HttpQuery.of`.
 
 Like a normal runtime request, a 4xx/5xx response returns the response body as the return value **without an exception** (the generated configuration
 sets `PortAuth.passErrorBodies`). If there is no answer at all (connection refused, timeout), it is a `RestClientException`. See 2.8.
@@ -501,7 +514,7 @@ sets `PortAuth.passErrorBodies`). If there is no answer at all (connection refus
 | Old key (still works) | Spring Boot 4 key |
 |---|---|
 | `erp.CreditCheckPort.url` | `spring.http.serviceclient.erp--credit-check-port.base-url` (the group name as it is, with two `--`) |
-| `erp.CreditCheckPort.connectTimeout`, `.readTimeout` (ms), otherwise `elasticore.http.connectTimeout`, `.readTimeout` | `...connect-timeout`, `...read-timeout` |
+| `erp.CreditCheckPort.connectTimeout`, `.readTimeout` (ms), otherwise `elasticore.http.connectTimeout`, `.readTimeout`; each in kebab case too (`.connect-timeout`, since 3.1.0) | `...connect-timeout`, `...read-timeout` |
 | `erp.CreditCheckPort.authKey`, `.apiKey` | (same keys, apiKey wins) |
 | bean `erp.CreditCheckPort.httpAuthProvider` | (same bean - like the runtime, it receives the header list that holds Authorization and changes it. The body argument is `null`) |
 
@@ -521,7 +534,8 @@ the configuration gives under either key.
 - `multipart/form-data` without `@contentType` (each field of the object as a part)
 - Not GET, and more than one object parameter (the runtime sends only the last one)
 - Array parameter (the runtime sends it as the one value `ids=1,2,3`)
-- No simple-value parameter matches the URL's `{name}` (the runtime erases that part)
+- No simple value, date or time, enumeration or UUID matches the URL's `{name}` (the runtime erases that part). An enumeration
+  class of your own that the model does not declare is not recognised as one
 - A parameter declared as `HttpAuthProvider` or `HttpTransformer` (the runtime lets it set the headers of that call; a Spring client would send it as the query or the body). Declare it as the interface: a parameter declared as an implementing class is not recognised
 
 **Not supported** (when `httpPort: spring`):
@@ -602,7 +616,7 @@ public PurchaseOrderDTO ship(String orderId) {
 - It is a `ResponseStatusException`, so it goes out as 502 even from an `XxxApiErrors` generated before this exception (and so has no handler for it)
   (the body is Spring Boot's).
 - If you want to apply it to a whole port at once (`httpPort: spring`), you can also add an interceptor that looks at the status to that group's `RestClientHttpServiceGroupConfigurer`
-  and have it throw `PortCallException`. There is not yet a failure policy you can turn on by setting (planned for 3.1).
+  and have it throw `PortCallException`. There is no setting for a failure policy.
 
 **Testing - a fake counterpart**
 
@@ -636,7 +650,7 @@ port:
 
 | Option | Default | Description |
 |------|--------|------|
-| `@datasource("name")` | (default data source) | The EntityManagerFactory to use |
+| `@datasource("name")` | (default data source) | The EntityManagerFactory to use; a name the application does not have is refused where there are several (3.9) |
 | `nativeQuery` | `true` | Native SQL (`true`) or JPQL (`false`) |
 | `ref` | - | Refers to the SQL of another method |
 
@@ -717,7 +731,8 @@ int affected = orderPortService.insertOrderBatch(items);  // 2 (total affected r
 ```
 
 **Rules**:
-- All elements run in a **single transaction** (if one fails, everything rolls back)
+- All elements run in a **single transaction** (if one fails, everything rolls back), without JPA too (Since: 3.1.0; before, a
+  project without JPA kept the rows before the one that failed)
 - For static SQL, the Query object is created once and only the parameters are rebound on each run (performance optimization)
 - For dynamic SQL (`${...}` substitution or `/* if */` condition blocks), the SQL is processed again for each element
 - For an empty List, no SQL is run and 0 is returned
@@ -748,6 +763,8 @@ AND name LIKE :name /* if:name */
 - If the condition is a simple identifier (for example `status`), it is decided by whether that parameter is null/empty
 - String type: if it is null or an empty string, the condition is removed
 - Other types: if it is null, the condition is removed
+- The same holds for one argument, several arguments and a map (Since: 3.1.0; before, an empty text kept the line where the method took several arguments)
+- A condition that cannot be read, a typo in it, leaves its line out, and a warning names it once (Since: 3.1.0)
 
 #### Block condition (multiple lines)
 ```sql
@@ -883,11 +900,20 @@ port:
 - The data source is given by the name of the `EntityManagerFactory` bean
 - You can use either the full name (`orderEntityManagerFactory`) or the short name (`order`)
 - With a single data source, `@datasource` can be omitted
+- A name the application does not have: with several data sources the call fails with an `IllegalStateException` that lists the
+  names there are; with one, the SQL runs on that one and a warning says so once (Since: 3.1.0)
+- A write on another data source runs in a transaction of that data source: its own, which commits when the method returns, or
+  the one the caller has opened there. It is not rolled back with the caller's transaction on the default data source (Since: 3.1.0)
 
 ### 3.10 Native Query vs JPQL
 
 - `nativeQuery: true` (default): runs as the native SQL of the database
-- `nativeQuery: false`: runs as JPQL (for example `SELECT u FROM User u WHERE u.name = :name`)
+- `nativeQuery: false`: runs as JPQL (for example `SELECT u FROM User u WHERE u.name = :name`); pages, INSERT, UPDATE and DELETE
+  too (Since: 3.1.0)
+  - Give each selected value an alias, the field's name: `SELECT u.name AS name, u.age AS age FROM User u`. One without is
+    refused with a message that says so. No alias is needed for the entity itself, where the return type is that entity, or for a single
+    value (`SELECT COUNT(u) FROM User u`, `return: long`)
+  - The total of a `Page<T>` needs Hibernate 6.5 or later (Spring Boot 3.3)
 
 ### 3.11 Result mapping
 
@@ -895,6 +921,7 @@ port:
 - Converts the column name to camelCase and tries to match a field
 - If the conversion fails, matches by the original column name (case-insensitive)
 - Example: `user_name` -> matches the field `userName`
+- The fields a DTO inherits are filled too (Since: 3.1.0; before, they stayed null). Where a DTO and the one above it have a field of one name, the DTO's own is filled
 
 **Map mapping** (when a `Map` return type is used, `List<Map<String,Object>>`):
 - `snake_case` column names are converted automatically to `camelCase` keys
@@ -902,10 +929,14 @@ port:
   MyBatis Spring Boot starter, which applies the runtime library's `PortRowColumns` (Since: 3.0.261112-rc12; before, a NULL
   column was left out of the map there)
 
-**Date/time conversion**:
-- `java.sql.Date` -> `LocalDate`
-- `java.sql.Timestamp` -> `LocalDateTime` or `Instant`
-- `java.sql.Time` -> `LocalTime`
+**Date/time conversion**: the type of the field decides, whatever the driver and the Hibernate version answer (Since: 3.1.0).
+- A date, a timestamp or a time with a zone -> `LocalDate`, `LocalDateTime`, `LocalTime`, `Instant`, `OffsetDateTime`,
+  `ZonedDateTime` or `java.util.Date`. A value without a zone is taken in the time zone of the application
+- `java.sql.Time` -> `LocalTime` alone
+- A number or a text is not made into a date
+
+**An array column**: a port does not read a text column of `StringArrayConverter` or `IntegerArrayConverter` into `String[]` or
+`Integer[]`. Declare the field as `string` and split it, or read the entity.
 
 ### 3.12 Parameter input handling
 
@@ -1308,14 +1339,16 @@ query: |
 - Very complex business logic is better handled in the service layer
 
 ### Method naming rules
+A method whose name holds `update`, `insert` or `delete` runs as a write. Any other name runs as a query, so a `createOrder` or `removeOld` over an INSERT or DELETE fails.
+
 | Prefix | Purpose | Return type |
 |--------|------|----------|
 | `find`, `get`, `search` | Query | `List<T>`, `Page<T>`, `T` |
 | `count` | Count | `int`, `long` |
 | `exists`, `check` | Existence | `boolean` |
 | `update` | Update | `int` |
-| `insert`, `create` | Insert | `int` |
-| `delete`, `remove` | Delete | `int` |
+| `insert` | Insert | `int` |
+| `delete` | Delete | `int` |
 
 ### Dynamic SQL pattern
 - Combine conditions safely with the `WHERE 1=1` pattern

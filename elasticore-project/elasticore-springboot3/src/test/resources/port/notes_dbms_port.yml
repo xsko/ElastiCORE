@@ -1,0 +1,26 @@
+port:
+  NoteQuery:
+    methods:
+      titles:
+        nativeQuery: true
+        query: |
+          SELECT title FROM port_note ORDER BY id
+      titlesAgain:
+        ref: titles
+      titlesOnceMore:
+        ref: titlesAgain
+      round:
+        ref: roundAgain
+      roundAgain:
+        ref: round
+      nowhere:
+        ref: noSuchMethod
+      insertNote:
+        query: |
+          INSERT INTO port_note (id, title) VALUES (:id, :title)
+      insertGiven:
+        query: |
+          INSERT INTO port_note (id, title) VALUES (:id
+          , :title /* if:title */
+          , 'none' /* if:untitled */
+          )

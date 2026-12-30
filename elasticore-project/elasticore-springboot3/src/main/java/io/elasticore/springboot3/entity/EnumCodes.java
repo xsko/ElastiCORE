@@ -9,8 +9,6 @@ import java.math.BigDecimal;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * What a column holds for a constant of a generated enumeration: the code of the field {@code @db} names, as the
@@ -33,7 +31,12 @@ public final class EnumCodes {
 
     private static final Code NONE = new Code(null, null);
 
-    private static final Map<Class<?>, Code> CODES = new ConcurrentHashMap<Class<?>, Code>();
+    private static final ClassValue<Code> CODES = new ClassValue<Code>() {
+        @Override
+        protected Code computeValue(Class<?> type) {
+            return find(type);
+        }
+    };
 
     /** Whether the enumeration is kept by a code. */
     public static boolean has(Class<?> type) {
@@ -126,11 +129,7 @@ public final class EnumCodes {
     }
 
     private static Code of(Class<?> type) {
-        Code known = CODES.get(type);
-        if (known != null) return known;
-        Code found = find(type);
-        CODES.put(type, found);
-        return found;
+        return CODES.get(type);
     }
 
     @SuppressWarnings("unchecked")

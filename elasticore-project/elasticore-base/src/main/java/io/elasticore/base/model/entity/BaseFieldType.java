@@ -232,8 +232,8 @@ public enum BaseFieldType {
         if (aggregateFunction == null) {
             return UNKNOWN;
         }
-        
-        String func = aggregateFunction.toLowerCase().trim();
+
+        String func = aggregateFunction.toLowerCase(java.util.Locale.ROOT).trim();
         if (func.contains("count")) {
             return LONG;  // COUNT returns long for safety
         }

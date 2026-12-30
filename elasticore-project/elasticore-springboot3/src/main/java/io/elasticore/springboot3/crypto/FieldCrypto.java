@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -69,8 +70,9 @@ public final class FieldCrypto {
     private final String version;
     private final SecretKeySpec key;
     private final SecretKeySpec indexKey;
-    private final Function<String, String> properties;
-    private final Map<String, SecretKeySpec> earlier = new ConcurrentHashMap<String, SecretKeySpec>();
+    /** The earlier keys, by their version: filled once, by the constructor. */
+    private final Map<String, SecretKeySpec> earlier = new HashMap<String, SecretKeySpec>();
+
     private final SecureRandom random = new SecureRandom();
 
     /**
@@ -84,7 +86,6 @@ public final class FieldCrypto {
     }
 
     private FieldCrypto(Function<String, String> properties) {
-        this.properties = properties;
         String v = properties.apply(KEY_VERSION);
         this.version = v == null || v.trim().isEmpty() ? "v1" : v.trim();
         if (!VERSION.matcher(version).matches()) {
@@ -95,6 +96,10 @@ public final class FieldCrypto {
         if (key != null && indexKey != null && java.util.Arrays.equals(key.getEncoded(), indexKey.getEncoded())) {
             throw new IllegalStateException(INDEX_KEY + " is the same as " + KEY
                     + " - the blind index needs a key of its" + " own (openssl rand -base64 32)");
+        }
+        for (int n = 1; n <= 9; n++) {
+            SecretKeySpec k = aes(KEYS + "v" + n, properties.apply(KEYS + "v" + n));
+            if (k != null) earlier.put("v" + n, k);
         }
     }
 
@@ -273,15 +278,12 @@ public final class FieldCrypto {
     private SecretKeySpec keyOf(String v) {
         if (key != null && v.equals(version)) return key;
         SecretKeySpec k = earlier.get(v);
-        if (k != null) return k;
-        k = aes(KEYS + v, properties.apply(KEYS + v));
         if (k == null) {
             // No key to write with, and none of the version it would have: the one that is missing.
             if (v.equals(version)) requireKey();
             throw new IllegalStateException("a stored value was written with the " + v + " key, and " + KEYS + v
                     + " is not set (the current key is " + version + ") - set the earlier key there");
         }
-        earlier.put(v, k);
         return k;
     }
 

@@ -4,7 +4,7 @@ about: Generated code that is wrong, does not compile, or a generator error
 labels: bug
 ---
 
-**ElastiCORE version** (e.g. `3.0.260925`) and **how you generate**
+**ElastiCORE version** (e.g. `3.1.0`) and **how you generate**
 (`elcore3` via the Gradle plugin / annotation processor / `elcore`):
 
 **Spring Boot version** and **language** (Java / Kotlin / TypeScript):

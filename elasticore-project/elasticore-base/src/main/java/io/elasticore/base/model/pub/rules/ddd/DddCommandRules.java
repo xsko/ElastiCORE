@@ -177,6 +177,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
     @Rule(value = "ddd-command-service", target = "service", order = 30)
     void service(EntitySpec e) {
         if (!applies(e)) return;
+        DddStateRules.sayUnversioned(e);
         SourceCode c = ctx(e);
         boolean kotlin = c.syntax() == Syntax.KOTLIN;
         String repo = orDefault(c.varValue("cmdRef"), "repository");
@@ -213,6 +214,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
                     .append("     */\n");
             if (!transactional.isEmpty()) m.append("    ").append(transactional).append('\n');
             String call = String.format("entity.%s(%s)", cmd.name(), arguments(cmd, kotlin));
+            String references = DddReferenceRules.checkAfter(c, e, cmd);
             if (kotlin) {
                 m.append(String.format("    open fun %s(%s): %s? {%n", cmd.name(), serviceParams(e, cmd, c.syntax()), dto));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command)\n");
@@ -232,6 +234,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
                 // An html field the command changed is cleaned right after it, as after a request's mapping.
                 if (c.varValue("htmlAfterCommand") != null)
                     m.append(String.format("%s%s%n", in, indented(c.varValue("htmlAfterCommand"), in)));
+                if (references != null) m.append(String.format("%s%s%n", in, indented(references, in)));
                 if (DddDeriveRules.derives(e)) m.append(String.format("%s%s%n", in, DddDeriveRules.call(c)));
                 // @count: a command that moves the state touches the counts it is counted in.
                 if (c.varValue("countsAfterCommand") != null)
@@ -264,6 +267,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
                 // An html field the command changed is cleaned right after it, as after a request's mapping.
                 if (c.varValue("htmlAfterCommand") != null)
                     m.append(String.format("%s%s%n", in, indented(c.varValue("htmlAfterCommand"), in)));
+                if (references != null) m.append(String.format("%s%s%n", in, indented(references, in)));
                 if (DddDeriveRules.derives(e)) m.append(String.format("%s%s%n", in, DddDeriveRules.call(c)));
                 // @count: a command that moves the state touches the counts it is counted in.
                 if (c.varValue("countsAfterCommand") != null)
@@ -503,7 +507,7 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
 
     /** shipPartially -> ship-partially, the way a path segment is spelled. */
     public static String kebab(String name) {
-        return name.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase();
+        return name.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase(java.util.Locale.ROOT);
     }
 
     private static String orDefault(String v, String d) {

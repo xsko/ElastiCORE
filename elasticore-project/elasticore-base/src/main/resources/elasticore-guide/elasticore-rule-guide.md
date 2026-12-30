@@ -399,7 +399,7 @@ an anemic model arises only when you **explicitly choose** it with `@editable`.
 
 | Field kind | setter | Request (POST) | Request (PUT) | How to change it |
 |---|---|---|---|---|
-| Default (locked) | `protected` | Accepted | Passes if the value is the same, **422** if different | A method of the root |
+| Default (locked) | `protected` | Accepted | Passes if the value is the same, **422** if different (a list of members: **422** whenever it is sent) | A method of the root |
 | `@behavior` | `protected` | Not accepted (`READ_ONLY`) | Not accepted | A method of the root |
 | `@readonly` / `@noinput` | `protected` (`public` on an `@editable` root) | Not accepted (`READ_ONLY`) | Not accepted | Server code: `creation()` for a new root, a method of the root after that (for an `@editable` root, the setter in `beforeSave`) |
 | `@editable` | `public` | Accepted | Accepted | setter, PUT |
@@ -421,7 +421,7 @@ Item:                             # master data - a root where editing field by 
 
 - **The way in is `creation()`**: the mapper writes a locked field as `to.creation()::setOrderNo`.
   A new root accepts anything; a saved or loaded root (marked by `@PostLoad`/`@PostPersist`) accepts
-  **only the same value as now**. Sending the whole object back in a PUT passes, but trying to
+  **only the same value as now**. Sending the whole object back in a PUT passes, without its locked lists of members, but trying to
   change a locked value throws `InvariantViolationException` - 422 (`FixedAtCreation`).
   Judging "the same value": `BigDecimal` by `compareTo` (10 and 10.00 are equal), a reference by identifier, a value object by its components.
 - **Creating in code** takes the same way: `order.creation().setOrderNo("SO-1")`
@@ -447,7 +447,7 @@ renamed - used to stay behind, refer to a superclass whose shape had changed, an
 Now, at the end of **a run that generated every domain**, among the files in the generated directory that this run did not produce,
 those that meet the following are deleted (`REMOVED(the DSL no longer produces it)`).
 
-- Files whose first line is a 3.0 hash line, that are not handed-over files (`Initially generated ...`), and that are exactly as the generator wrote them.
+- Files that are not handed-over files (`Initially generated ...`) and that are exactly as the generator wrote them: by `.elasticore/generated-base.zip`, or by the hash line where the merge is off.
 - A modified file is not deleted, only a warning is given. Nothing is cleaned up when only some domains are generated with `-Pdomain=...`
   or when there is a failed artifact, and nothing of a module the run was not told about (`elasticore-env-guide.md` 12.6).
 
@@ -552,7 +552,7 @@ the domain and application do not know about it (all are regenerated, managed fi
 | `<Domain>OutboxMessage` | Entity (`<prefix>outbox` table): aggregate kind and ID, event type, JSON, time of occurrence, time of publishing, number of attempts, last error |
 | `<Domain>OutboxRepository` | Query that locks and reads 100 unpublished messages in order |
 | `<Domain>OutboxRecorder` | Records every event as JSON at `BEFORE_COMMIT` - if the change commits, the message exists; if it rolls back, it does not |
-| `<Domain>OutboxRelay` | `relay()`: sends unpublished messages with `OutboxPublisher` and marks them published on success. On failure, the later messages of that aggregate stop (order is kept) and are retried next time. A message that fails `elasticore.outbox.max-attempts` (default 10) times is set aside so it does not block the ones behind it. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` - runs periodically if the app has `@EnableScheduling` |
+| `<Domain>OutboxRelay` | `relay()`: sends unpublished messages with `OutboxPublisher` and marks them published on success. On failure, the later messages of the batch stop (order is kept) and are retried next time. The order holds with one relay: over a relational database several instances may run it, each on rows the others have not locked, and one may then send a message while another still sends an earlier one - run it in one instance where the receiver needs the order. A message that fails `elasticore.outbox.max-attempts` (default 10) times is set aside so it does not block the ones behind it. `@Scheduled(fixedDelayString = "${elasticore.outbox.relay-delay-ms:5000}")` - runs periodically if the app has `@EnableScheduling` |
 | `<Domain>OutboxTransactions` | MongoDB only (`mode: mongo`, since 3.1): the domain's `MongoTransactionManager` (`<domain>MongoTransactionManager`, named by every transaction of the domain's code), and a warning at startup when the server is not a replica set - a MongoDB transaction needs one, MongoDB 4.4 or later (one node with `--replSet` is enough) - or when another store's manager is left out. The message is a document numbered from a sequence, and the relay writes each one it changes, not in one transaction; run it in one instance |
 
 What the application writes is the transport, one bean:
@@ -882,7 +882,7 @@ search, paging and specifications are the **query surface**, and if you put them
 `Pageable` and `Specification` end up in the domain after all. You did not remove the dependency; you only
 renamed it.
 
-A query that crosses aggregates or pages is **the job of a read model** (chapter 17). So search goes to
+A query that crosses aggregates or pages is **the job of a read model**. So search goes to
 an **application-layer query port**, not to the domain port.
 
 ##### The application service receives only ports
@@ -946,7 +946,7 @@ versions) check the following before writing. The 2.x-compatible bundle (`jpa-sp
 | Create (`save`) with an identifier that already exists | Refuses (`DuplicateKeyException`). Does not overwrite | 409 |
 | The `version` sent with an update differs from the row's | Refuses (`ObjectOptimisticLockingFailureException`) | 409 |
 | A value sent with an update violates a constraint (`@Size` etc.) | Refuses (`ConstraintViolationException`). Checks only the fields sent | 400 |
-| An update without the row's key | Refuses (`BadRequestException`, code `key.required`), in `PUT /batch` too | 400 - `itemId is missing: it says which row to update` |
+| An update or a delete without the row's key | Refuses (`BadRequestException`, code `key.required`), in `PUT /batch` and `POST /delete` too | 400 - `itemId is missing: it says which row is meant` |
 | Update of a row that does not exist | `EntityNotFoundException` | 404 |
 | The row the request points to does not exist - references another aggregate by id (`loan.memberId`, `itemId` of an order line), itself or in a value object (`home.clerk`), also by a field of the model's own (`@joinBy`) | `InvariantViolationException`, code `reference.<Entity>.<relation>` (DDD bundle, `requireReferences` before save) | 404 - `Member 99 does not exist` |
 | A command or delete that cannot be done in the current state (`states:`) | `InvariantViolationException`, code `state.…` | 409 |
@@ -1123,7 +1123,7 @@ With no `Accept-Language`, or a language with no translation, it is (the field b
 | `unreadable`, `method-not-allowed`, `unsupported-media-type`, `not-acceptable` | Refusal before the controller (`RequestShapeErrors`; title `error.<code>.title`, sentence `error.<code>`) | 405 `{0}` method, 415 `{0}` body format, 406 `{0}` formats it can give |
 | `error.no-such-path`, `error.missing-value` | The sentence for a path that does not exist (404 `not-found`), the field message for a missing parameter | `{0}` path / - |
 | `reference-incomplete` | A reference to a row whose key has several fields came with some of them only (400) | `{0}` the reference, `{1}` the missing fields |
-| `key.required` | An update that does not say which row it is for (400, title `error.bad-request.title`) | `{0}` the field of the key |
+| `key.required` | An update or a delete that does not say which row it is for (400, title `error.bad-request.title`) | `{0}` the field of the key |
 | `row.required` | A `null` among the rows of `PUT /batch` (400, the same title) | `{0}` the place of the row, from 1 |
 | `page.number-min`, `page.size-min`, `page.size-max` | A search's page refused by `PageableObject.getPageable()` (400, title `error.bad-request.title`): a negative `pageNumber`, a `pageSize` below 1, one above the search's maximum | `{0}` the number asked for; `.size-max`: `{0}` the maximum, `{1}` the size asked for - numbers as written (`1000`); the values come as text, so write `{0}`: a `{0,number}` cannot format them and the English sentence is said |
 | `typeMismatch.<field>` | The field message for a value the type does not accept. `typeMismatch.lines[0].quantity` is that line only, `typeMismatch.lines.quantity` is all lines. If neither exists, the message the type refused with (`Quantity`, `fromCode` of an enum - English), and if that does not exist either, `error.type.number` / `.boolean` / `.text` / `.datetime` / `.enum` / `.other` | `{0}` of `.enum` is the allowed values |
@@ -1137,7 +1137,7 @@ With no `Accept-Language`, or a language with no translation, it is (the field b
 - A state: the enumeration's `<label column>_ko` column (`label_ko`, `elasticore-dsl-guide.md`), the label column itself in the
   `labelLanguage`, else the code as `{0}` says it (`SHIPPED`); the allowed states keep the frame of `{1}` (`[PLACED, SHIPPED]`).
 - They come from the label bundle beside the message bundle (`i18n/<domain>-labels_<language>.properties`, generated): the
-  generated refusal passes them as `io.elasticore.springboot3.validation.Label` values - wherever these refusals are written: the ddd and hexagonal bundles, JPA and MyBatis, Java and Kotlin.
+  generated refusal passes them as `io.elasticore.springboot3.validation.Label` values - wherever these refusals are written: the ddd and hexagonal bundles, and in layered the lifecycle refusals.
 - The default text names them (`invariant.Account.annualRevenue.min={0} must be at least 0`,
   `state.PurchaseOrder.status.cancel={3} cannot cancel when {2} is {4}; it must be {5}`). A sentence written in the DSL
   (`@min(0.01, 'price must be positive')`) stays as written, and a translation uses the values or not.

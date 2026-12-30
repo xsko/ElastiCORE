@@ -173,7 +173,12 @@ public class FileBasedModelLoader implements ModelLoader, ConstantParam {
         }
         Map envMap = map(envFile, whole, "config: and namespace:", section);
 
-        if(Boolean.FALSE.equals(envMap.get("enable"))) {
+        Object enable = envMap.get("enable");
+        // "false", in quotes, is meant as false is; the 2.x generator reads it as it always did.
+        if (Boolean.FALSE.equals(enable)
+                || (io.elasticore.base.model.entity.BaseFieldType.ruleEngineTypes()
+                        && enable != null
+                        && "false".equalsIgnoreCase(enable.toString().trim()))) {
             return null;
         }
 

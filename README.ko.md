@@ -22,24 +22,24 @@ YAML 로 적으면, ElastiCORE 가 그 규칙을 지키게 하는 코드를 생�
   지키면서 모델의 변경을 그대로 반영합니다. 마지막으로 생성한 내용(`.elasticore/generated-base.zip`, 코드와 함께 커밋)을 기준으로 git 이
   브랜치를 병합하듯 합칩니다. 고친 줄과 모델이 바꾸는 줄이 같을 때만 `<<<<<<<` 표시를 남기고 멈춰, 개발자가 정리합니다.
   그래서 코드가 모델과 어긋나지 않고, 고친 내용과 다음 DSL 변경 중 하나를 버릴 일이 없습니다.
-- **모델 하나에서 원하는 코드로.** Java 나 Kotlin, 레이어드·DDD·헥사고날을 JPA 나 MyBatis 로(`mode: mybatis` - Java 와 Kotlin,
+- **모델 하나에서 원하는 코드로.** Java 나 Kotlin, 레이어드·DDD·헥사고날을 JPA, MongoDB, MyBatis 로(`mode: mybatis` - Java 와 Kotlin,
   도메인 모델과 헥사고날도. JPA 가 애그리거트에 해 주던 일은 생성된 어댑터가 함), Spring Boot 3 이나 4, 그리고 서버와 같은
   검증 문구를 가진 TypeScript 클라이언트.
 
 **이런 시스템을 위해 만들었습니다**: 주문, 정산, 계약, 백오피스처럼 여러 사람의 손을 거치며 몇 년씩 운영되는 업무
-시스템. 화면이 대부분인 애플리케이션, 영속이 관계형(JPA 나 MyBatis)이 아닌 시스템, 선언형 모델로 나타내기 어려운 로직에는
+시스템. 화면이 대부분인 애플리케이션이나 선언형 모델로 나타내기 어려운 로직에는
 적합하지 않습니다. JHipster, Spring Modulith, Context Mapper, Jmix 등과의 비교: [비교 문서](docs/comparison.ko.md).
 
 ## 돌려 보기
 
 ```bash
 git clone https://github.com/xsko/ElastiCORE.git && cd ElastiCORE
-./gradlew :elasticore-project:elasticore-sample-petstore:run      # JDK 17~22
+./gradlew :elasticore-project:elasticore-sample-petstore:run      # JDK 17~24
 ```
 
 <http://localhost:8080> 을 열면 로그인(`user`/`user`, `admin`/`admin`), 장바구니, 주문이 있는 pet store 가 뜹니다.
-서버는 [YAML 164줄](elasticore-project/elasticore-sample-petstore/src/main/resources/blueprint/petstore/model/)에서
-생성되고, 손으로 쓴 것은 주문 접수(부가세, 할인, 주문일), 회원 가입, 데모 계정입니다 - 7개 클래스, 주석 포함 269줄.
+서버는 [YAML 약 200줄](elasticore-project/elasticore-sample-petstore/src/main/resources/blueprint/petstore/model/)에서
+생성되고, 손으로 쓴 것은 주문 접수(부가세, 할인, 주문일), 회원 가입, 데모 계정입니다 - 7개 클래스, 주석 포함 약 270줄.
 `/dsl-guide.html` 은 업무마다 DSL 한 줄과 그 줄이 만든 코드를 나란히 보여 줍니다.
 
 ## 5단계로 내 프로젝트에
@@ -192,7 +192,7 @@ Gradle 플러그인을 쓰는 프로젝트는 2.x 의 코드를 유지한다고 
 가진 프로젝트가 아무것도 고르지 않으면, 무엇이든 다시 쓰기 전에 멈추고 고르라고 알립니다
 ([마이그레이션 가이드](elasticore-project/elasticore-base/src/main/resources/elasticore-guide/ko/elasticore-migration-guide.md)).
 풀 리퀘스트마다 2.x 생성기가 만든 기준 프로젝트는 커밋된 그대로여야 하고, 규칙 엔진의 2.x 호환 번들은 그 출력과
-파일마다 비교됩니다 ([자세히](docs/tour.ko.md#현재-상태)). 매 빌드에서 자동 테스트 1,400개 이상이 돌고, 예제 프로젝트들은 생성·컴파일·실행까지 합니다. 3.0.261119 부터
+파일마다 비교됩니다 ([자세히](docs/tour.ko.md#현재-상태)). 매 빌드에서 자동 테스트 4,000개 이상이 돌고, 예제 프로젝트들은 생성·컴파일·실행까지 합니다. 3.0.261119 부터
 v3 번들의 출력은 프로젝트가 요청할 때(DSL 이나 설정)만 바뀌고, 바뀔 때마다 그 이유를
 [이력](elasticore-project/elasticore-base/src/main/resources/elasticore-guide/elasticore-history.md)에 적습니다.
 3.0 은 3.0.261119 부터 3년간, 2029-11-19 까지 지원합니다 ([SECURITY.md](SECURITY.md), [BRANCHING.md](BRANCHING.md)).

@@ -186,7 +186,7 @@ public class TypeScriptApiRules implements CodeRules {
                     syntax.parameter(String.format("%s[]", keyDto), "keys"),
                     "boolean[]",
                     "request<boolean[]>('POST', BASE + '/delete', keys, init)",
-                    "Deletes each key, answering for each whether it was there.");
+                    "Deletes each key, answering for each whether it is gone.");
 
         if (!gone.contains("deleteById"))
             method(
@@ -276,7 +276,8 @@ public class TypeScriptApiRules implements CodeRules {
         boolean commands = serves(e, pks);
         if (commands) {
             for (EntitySpec.CommandSpec cmd : e.commands()) {
-                String path = cmd.name().replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase();
+                String path =
+                        cmd.name().replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase(java.util.Locale.ROOT);
                 String params = idParams;
                 String body = ", undefined";
                 if (cmd.dtoName() != null) {

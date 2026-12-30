@@ -63,11 +63,14 @@ public interface SortableObject {
         String[] sortParams = sortTxt.split(",");
 
         for (String param : sortParams) {
-            if (param.endsWith("+")) {
-                orders.add(Sort.Order.asc(SortCheck.sortable(param.substring(0, param.length() - 1), sortable)));
-            } else if (param.endsWith("-")) {
-                orders.add(Sort.Order.desc(SortCheck.sortable(param.substring(0, param.length() - 1), sortable)));
-            }
+            // Without a sign, ascending: name is name+.
+            String property = param.trim();
+            boolean descending = property.endsWith("-");
+            if (descending || property.endsWith("+"))
+                property = property.substring(0, property.length() - 1).trim();
+            if (property.isEmpty()) continue;
+            property = SortCheck.sortable(property, sortable);
+            orders.add(descending ? Sort.Order.desc(property) : Sort.Order.asc(property));
         }
         return Sort.by(orders);
     }

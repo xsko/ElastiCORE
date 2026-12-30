@@ -19,11 +19,14 @@ import java.util.Map;
  * Every request goes out as the ElastiCORE port runtime sends it:
  *   a simple value named in the URL      -> path variable
  *   any other simple value               -> query parameter
+ *   a date, an enumeration or a UUID     -> the same, as its JSON text; the body
+ *                                           where it is all a method sends
  *   an object on a GET (a search DTO)    -> its properties as query parameters
  *   an object otherwise                  -> the JSON body (the last one)
  *   on multipart/form-data, an object    -> a part
- * An object sent as a query keeps its place in the method a caller sees: that
- * method is a default one that flattens it and calls the exchange.
+ * An object sent as a query, or a value sent as its JSON text, keeps its place
+ * in the method a caller sees: that method is a default one that turns it into
+ * texts and calls the exchange. Spring would write a date by the locale.
  */
 public final class SpringHttpPorts {
 
@@ -83,7 +86,7 @@ public final class SpringHttpPorts {
                     return where + " takes an " + carried + ": the runtime lets it set the headers, a Spring client"
                             + " would send it as the query or the body";
                 }
-                if (!PortSpec.Operation.isSimple(param)) objects++;
+                if (!PortSpec.Operation.isSimple(param) && !p.isText(param)) objects++;
                 if (param[0].startsWith("@MultipartContentType")) typedParts = true;
                 if (PortSpec.Operation.isSimple(param) && PortSpec.Operation.typeOf(param).trim().endsWith("[]")) {
                     return where + " takes an array: the runtime sends it as one comma-joined value";
@@ -99,7 +102,8 @@ public final class SpringHttpPorts {
             while (m.find()) {
                 boolean bound = false;
                 for (String[] param : op.params()) {
-                    if (param[1].equals(m.group(1)) && PortSpec.Operation.isSimple(param)) bound = true;
+                    if (param[1].equals(m.group(1)) && (PortSpec.Operation.isSimple(param) || p.isText(param)))
+                        bound = true;
                 }
                 if (!bound) {
                     return where + " has {" + m.group(1) + "} in its URL and no simple parameter of that name: the runtime leaves it out";
@@ -146,9 +150,16 @@ public final class SpringHttpPorts {
             int bodyIndex = -1;
             if (!get && !multipart) {
                 for (int i = 0; i < op.params().size(); i++) {
-                    if (!PortSpec.Operation.isSimple(op.params().get(i))) bodyIndex = i;
+                    String[] param = op.params().get(i);
+                    if (!PortSpec.Operation.isSimple(param) && !p.isText(param)) bodyIndex = i;
                 }
+                if (bodyIndex < 0) bodyIndex = onlyText(p, op, url);
             }
+            boolean typedParts = false;
+            for (String[] param : op.params()) {
+                if (param[0].startsWith("@MultipartContentType")) typedParts = true;
+            }
+            boolean texts = false;
 
             List<String> exchangeParams = new ArrayList<String>();
             List<String> callerParams = new ArrayList<String>();
@@ -158,13 +169,17 @@ public final class SpringHttpPorts {
                 String[] param = op.params().get(i);
                 String type = PortSpec.Operation.typeOf(param);
                 String name = param[1];
+                boolean named = url.contains("{" + name + "}");
+                // Of a multipart body with typed parts, one the URL does not name is a part like an object.
+                boolean text = p.isText(param) && i != bodyIndex && (named || !(multipart && typedParts));
                 callerParams.add(s.parameter(type, name));
-                if (PortSpec.Operation.isSimple(param)) {
-                    String binding = url.contains("{" + name + "}")
+                if (PortSpec.Operation.isSimple(param) || text) {
+                    String binding = named
                             ? String.format("@PathVariable(%s) ", RuleText.quote(name))
                             : String.format("@RequestParam(name = %s, required = false) ", RuleText.quote(name));
-                    exchangeParams.add(binding + s.parameter(type, name));
-                    callArgs.add(name);
+                    exchangeParams.add(binding + s.parameter(text ? "String" : type, name));
+                    callArgs.add(text ? String.format("HttpQuery.text(%s)", name) : name);
+                    texts |= text;
                 } else if (multipart) {
                     exchangeParams.add(String.format("@RequestPart(name = %s, required = false) ", RuleText.quote(name))
                             + s.parameter(type, name));
@@ -184,7 +199,8 @@ public final class SpringHttpPorts {
             // error answers as replies (PortAuth.passErrorBodies): its exchange answers the status,
             // which the caller's method checks (issue 518).
             boolean checked = !returns;
-            String exchangeName = queryObjects.isEmpty() && !checked ? op.name() : op.name() + "Exchange";
+            boolean direct = queryObjects.isEmpty() && !texts && !checked;
+            String exchangeName = direct ? op.name() : op.name() + "Exchange";
             if (!queryObjects.isEmpty()) {
                 // A name no DSL parameter takes: search ports often have one called query.
                 exchangeParams.add("@RequestParam " + s.parameter("MultiValueMap<String, String>", QUERY_PARAM));
@@ -195,8 +211,8 @@ public final class SpringHttpPorts {
              .varLine("methodList", " * %s", op.description())
              .varLine("methodList", "*/");
 
-            if (!queryObjects.isEmpty() || checked) {
-                // The method a caller sees keeps its objects; the exchange takes them as a query.
+            if (!direct) {
+                // The method a caller sees keeps its objects and values; the exchange takes them as texts.
                 String call = String.format("%s(%s)", exchangeName, String.join(", ", callArgs));
                 if (checked) {
                     call = String.format(
@@ -231,6 +247,18 @@ public final class SpringHttpPorts {
                                     "", exchangeReturn, exchangeName, String.join(", ", exchangeParams))))
                     .varLine("methodList", "");
         }
+    }
+
+    /** The value the runtime sends as the body, the only one it writes as a text with no name in the URL; else -1. */
+    private static int onlyText(PortSpec p, PortSpec.Operation op, String url) {
+        int only = -1;
+        for (int i = 0; i < op.params().size(); i++) {
+            String[] param = op.params().get(i);
+            if (!p.isText(param) || url.contains("{" + param[1] + "}")) continue;
+            if (only >= 0) return -1;
+            only = i;
+        }
+        return only;
     }
 
     private static String exchangeAnnotation(String verb, String url, String contentType, boolean multipart) {
@@ -269,10 +297,14 @@ public final class SpringHttpPorts {
             sb.append('\n').append("# ").append(p.getName()).append('\n');
             sb.append(g).append(".base-url=${").append(p.id()).append(".url:")
               .append(p.url() == null ? "" : p.url()).append("}\n");
-            sb.append(g).append(".connect-timeout=${").append(p.id()).append(".connectTimeout:")
-              .append(timeoutDefault(t, "connectTimeout", "elasticore.http.connectTimeout", DEFAULT_CONNECT_MS)).append("}ms\n");
-            sb.append(g).append(".read-timeout=${").append(p.id()).append(".readTimeout:")
-              .append(timeoutDefault(t, "readTimeout", "elasticore.http.readTimeout", DEFAULT_READ_MS)).append("}ms\n");
+            sb.append(g)
+                    .append(".connect-timeout=")
+                    .append(timeout(p.id(), t, "connectTimeout", DEFAULT_CONNECT_MS))
+                    .append("ms\n");
+            sb.append(g)
+                    .append(".read-timeout=")
+                    .append(timeout(p.id(), t, "readTimeout", DEFAULT_READ_MS))
+                    .append("ms\n");
         }
         return sb.toString();
     }
@@ -286,13 +318,19 @@ public final class SpringHttpPorts {
     }
 
     /**
-     * What a timeout falls back to when the port key is not set, in the
-     * runtime's order: the DSL's @timeout, else the global key, else the
-     * runtime's default (HttpServiceProxyFactory.resolveTimeoutConfig).
+     * A timeout in the runtime's order: the port's key, else {@code @timeout} of the
+     * DSL, else the global key, else the runtime's default
+     * (HttpServiceProxyFactory.resolveTimeoutConfig).
      */
-    private static String timeoutDefault(Map<String, Integer> timeouts, String key, String globalKey, int fallback) {
+    private static String timeout(String id, Map<String, Integer> timeouts, String key, int fallback) {
         Integer v = timeouts.get(key);
-        return v != null ? String.valueOf(v) : "${" + globalKey + ":" + fallback + "}";
+        return setting(
+                id, key, v != null ? String.valueOf(v) : setting("elasticore.http", key, String.valueOf(fallback)));
+    }
+
+    /** A placeholder that reads a setting in either spelling, the camel-case one first, as the runtime does (PortSettings). */
+    private static String setting(String prefix, String key, String otherwise) {
+        return "${" + prefix + "." + key + ":${" + prefix + "." + kebab(key) + ":" + otherwise + "}}";
     }
 
     /** The configuration class: the groups, and the authentication of each. */

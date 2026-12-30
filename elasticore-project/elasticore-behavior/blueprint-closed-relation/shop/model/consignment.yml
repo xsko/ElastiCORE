@@ -1,0 +1,19 @@
+# A relation the behaviour class alone changes: held by its id, and as an object.
+entity:
+  Haulier:
+    meta: entity @root @editable @expose(20) @access(*=public)
+    fields:
+      haulierId: long @id @sequence
+      name: string(30)
+  Consignment:
+    meta: entity @root @expose(20) @access(*=public)
+    fields:
+      consignmentId: long @id @sequence
+      note: string(30) @editable
+      haulier: Haulier @ManyToOne @behavior
+  Waybill:
+    meta: entity @root @expose(20) @access(*=public)
+    fields:
+      waybillId: long @id @sequence
+      note: string(30) @editable
+      haulier: Haulier @ManyToOne @behavior @objectref

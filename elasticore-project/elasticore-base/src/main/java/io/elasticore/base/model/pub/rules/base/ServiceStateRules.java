@@ -295,6 +295,7 @@ public class ServiceStateRules implements CodeRules {
         Store store = new Store(c, e);
         List<String> commands = commands(e);
         noteLifecycle(e, commands);
+        DddStateRules.sayUnversioned(e);
         java.util.Set<EntitySpec.StateMachine> checked = new java.util.LinkedHashSet<EntitySpec.StateMachine>();
         for (String command : commands) {
             for (EntitySpec.StateMachine m : e.machinesOf(command)) {

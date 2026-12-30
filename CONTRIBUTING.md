@@ -114,7 +114,8 @@ run's artifacts.
   sample of about 400 of them, the same on every run of the change, and says so
   (`[diffMutation] sampled N of M changed lines`). The 70% and the timeout rule
   apply to the sample. Every night CI mutates every line merged to `main` since
-  its last successful nightly run, with every mutation of each; a red nightly
+  its last successful nightly run - a sample of 4000 where there are more -
+  with every mutation of each; a red nightly
   run is fixed like a red build. The Actions tab runs it on demand: CI with
   `full` checked.
 - **Timeouts.** PIT counts a mutation whose tests ran too long (`TIMED_OUT`) as
@@ -159,8 +160,8 @@ and are registered in `RuleCatalog`.
 1. **Keep the 2.x code where it was.** A project that keeps 2.x's code
    (`output = 'v2'`, the template's setting) must generate exactly what it
    generated before; that is what the compatibility gate enforces. The 3.0
-   code - the default since 3.0.261028-rc3 - may change before 3.0 is released,
-   with the reason in the history; a new behaviour there is still switched on
+   code - the default since 3.0.261028-rc3 - may change in a new minor version,
+   with the reason in the history and an entry in the migration guide; a new behaviour there is still switched on
    by the DSL or a setting rather than by default where a project could be
    surprised by it.
 2. **Document it.** `GuideCoverageTest` fails if a rule set, a bundle, a DSL

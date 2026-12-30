@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.entity;
 
+import io.elasticore.springboot3.util.ReflectUtils;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.*;
 import org.springframework.data.jpa.domain.Specification;
@@ -28,6 +29,8 @@ public class UpdateSpec<T> {
     private final Class<T> entityClass;
     private final List<SetClause<T>> setClauses = new ArrayList<>();
     private final List<Specification<T>> conditions = new ArrayList<>();
+    /** Whether whereAll() allowed the whole table. */
+    private boolean everyRow;
 
     /**
      * Constructs an UpdateSpec for the given entity class.
@@ -150,7 +153,7 @@ public class UpdateSpec<T> {
     }
 
     /**
-     * Set fields from a DTO object.
+     * Set fields from a DTO object, those it inherits among them.
      *
      * @param dto          the DTO containing field values
      * @param includeNulls if true, null fields are also set (as NULL)
@@ -158,9 +161,7 @@ public class UpdateSpec<T> {
      */
     public UpdateSpec<T> setFromDTO(Object dto, boolean includeNulls) {
         setClauses.add((update, root, cb) -> {
-            Field[] fields = dto.getClass().getDeclaredFields();
-            for (Field field : fields) {
-                field.setAccessible(true);
+            for (Field field : ReflectUtils.fieldsOf(dto.getClass())) {
                 try {
                     Object value = field.get(dto);
                     if (value != null) {
@@ -199,7 +200,7 @@ public class UpdateSpec<T> {
      * @return this UpdateSpec for chaining
      */
     public UpdateSpec<T> whereAll() {
-        conditions.add((root, query, cb) -> cb.conjunction());
+        everyRow = true;
         return this;
     }
 
@@ -211,22 +212,23 @@ public class UpdateSpec<T> {
      * @param em the EntityManager
      * @return number of rows updated
      * @throws IllegalStateException    if no SET clauses defined
-     * @throws IllegalArgumentException if no WHERE conditions defined
+     * @throws IllegalArgumentException if no WHERE conditions defined, or every one of them was left out
      */
     public int execute(EntityManager em) {
         if (setClauses.isEmpty()) {
             throw new IllegalStateException(
                     "No SET clauses defined. Call set() before execute().");
         }
-        if (conditions.isEmpty()) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaUpdate<T> update = cb.createCriteriaUpdate(entityClass);
+        Root<T> root = update.from(entityClass);
+
+        Predicate where = WholeTable.where(conditions, root, cb.createQuery(entityClass), cb);
+        if (where == null && !everyRow) {
             throw new IllegalArgumentException(
                     "Update condition is missing. Full table update is not allowed. " +
                             "Use whereAll() explicitly to update all rows.");
         }
-
-        CriteriaBuilder cb = em.getCriteriaBuilder();
-        CriteriaUpdate<T> update = cb.createCriteriaUpdate(entityClass);
-        Root<T> root = update.from(entityClass);
 
         // Apply SET clauses
         for (SetClause<T> clause : setClauses) {
@@ -234,14 +236,7 @@ public class UpdateSpec<T> {
         }
 
         // Apply WHERE conditions
-        Predicate combined = cb.conjunction();
-        for (Specification<T> spec : conditions) {
-            Predicate p = spec.toPredicate(root, cb.createQuery(entityClass), cb);
-            if (p != null) {
-                combined = cb.and(combined, p);
-            }
-        }
-        update.where(combined);
+        update.where(where == null ? cb.conjunction() : where);
 
         return em.createQuery(update).executeUpdate();
     }

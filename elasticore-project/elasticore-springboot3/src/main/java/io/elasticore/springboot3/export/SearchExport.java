@@ -12,8 +12,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import org.springframework.context.ApplicationContext;
@@ -70,9 +68,6 @@ public final class SearchExport {
 
     /** The class a workbook is written with: there only where the application has Apache POI. */
     private static final String POI = "org.apache.poi.xssf.streaming.SXSSFWorkbook";
-
-    /** Each domain's labels, by its name. */
-    private static final Map<String, ErrorMessages> LABELS = new ConcurrentHashMap<String, ErrorMessages>();
 
     private final String domain;
 
@@ -501,10 +496,7 @@ public final class SearchExport {
     }
 
     private ErrorMessages labels() {
-        if (domain == null || domain.isEmpty()) return null;
-        // The label bundle beside the message bundle, and a language that has a label file counts as translated.
-        return LABELS.computeIfAbsent(
-                domain, d -> new ErrorMessages(null, "i18n/" + d + "-messages", "i18n/" + d + "-labels"));
+        return domain == null || domain.isEmpty() ? null : ErrorMessages.ofDomain(domain);
     }
 
     private static ApplicationContext contextOf(HttpServletRequest request) {

@@ -557,7 +557,7 @@ public final class FieldSpec {
         java.util.Properties props = a.getProperties();
         if (props == null) return null;
         String v = props.getProperty(key);
-        if (v == null) v = props.getProperty(key.toLowerCase());
+        if (v == null) v = props.getProperty(key.toLowerCase(java.util.Locale.ROOT));
         return v;
     }
 
@@ -666,7 +666,7 @@ public final class FieldSpec {
         java.util.Map<String, io.elasticore.base.model.core.Annotation> map = field.getAnnotationMap();
         if (map == null) return false;
         for (String key : map.keySet()) {
-            String k = key.toLowerCase();
+            String k = key.toLowerCase(java.util.Locale.ROOT);
             if (k.contains("jpa:") && (k.endsWith(":version") || k.endsWith(".version"))) return true;
         }
         return false;

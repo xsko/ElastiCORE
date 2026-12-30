@@ -356,8 +356,10 @@ public final class SchemaDiff {
             String around = takenOverAround(old, t, c, takenOver);
             // Its type goes with its values (enumKeys): changed alone it would keep the numbers.
             if (hadNumber(o, c)) continue;
+            boolean typeWaits = false;
             if (storageDiffers(o, c)) {
                 boolean widens = widens(o, c);
+                typeWaits = !widens || keyColumn || !around.isEmpty();
                 Change ch = new Change(
                         String.format(
                                 "%s.%s: %s -> %s%s%s",
@@ -400,7 +402,8 @@ public final class SchemaDiff {
                                 c.nullable ? "may now be empty" : "is now required: give empty rows a value first",
                                 around),
                         c.nullable);
-                if (!around.isEmpty()) ch.reviewOn(Database.SQLSERVER);
+                // SQL Server says the type with it: run alone it would change a type that waits for a review.
+                if (typeWaits || !around.isEmpty()) ch.reviewOn(Database.SQLSERVER);
                 for (Database db : Database.values())
                     alterAround(ch, db, state, after, old, t, c, db.alterNullable(t.name, c));
                 out.add(ch);

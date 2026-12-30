@@ -929,23 +929,23 @@ public final class EntitySpec {
 
     /** Registers a meta annotation (name lowercase, value may be null). */
     public EntitySpec meta(String name, String value) {
-        metaAnnotations.put(name.toLowerCase(), value);
+        metaAnnotations.put(name.toLowerCase(java.util.Locale.ROOT), value);
         return this;
     }
 
     public boolean hasMeta(String name) {
-        return metaAnnotations.containsKey(name.toLowerCase());
+        return metaAnnotations.containsKey(name.toLowerCase(java.util.Locale.ROOT));
     }
 
     public String metaValue(String name) {
-        return metaAnnotations.get(name.toLowerCase());
+        return metaAnnotations.get(name.toLowerCase(java.util.Locale.ROOT));
     }
 
     private final java.util.Map<String, String> metaKeyValues = new java.util.LinkedHashMap<String, String>();
 
     /** Records a meta annotation written as key=value pairs: @access(read=public, ship=admin). */
     public EntitySpec metaKeyValues(String name, String text) {
-        if (name != null && text != null) metaKeyValues.put(name.toLowerCase(), text);
+        if (name != null && text != null) metaKeyValues.put(name.toLowerCase(java.util.Locale.ROOT), text);
         return this;
     }
 
@@ -956,7 +956,7 @@ public final class EntitySpec {
      */
     public String metaText(String name) {
         String value = metaValue(name);
-        return value != null ? value : metaKeyValues.get(name.toLowerCase());
+        return value != null ? value : metaKeyValues.get(name.toLowerCase(java.util.Locale.ROOT));
     }
 
     private final java.util.Map<String, java.util.Map<String, String>> metaProperties =
@@ -1048,7 +1048,7 @@ public final class EntitySpec {
      * side by side as well rather than the last one silently winning.
      */
     public EntitySpec metaOccurrence(String name, String value) {
-        String key = name.toLowerCase();
+        String key = name.toLowerCase(java.util.Locale.ROOT);
         java.util.List<String> values = repeatedMeta.get(key);
         if (values == null) {
             values = new java.util.ArrayList<String>();
@@ -1060,7 +1060,7 @@ public final class EntitySpec {
 
     /** Every occurrence of a meta annotation, in declaration order. */
     public java.util.List<String> metaValues(String name) {
-        java.util.List<String> values = repeatedMeta.get(name.toLowerCase());
+        java.util.List<String> values = repeatedMeta.get(name.toLowerCase(java.util.Locale.ROOT));
         if (values != null && !values.isEmpty()) {
             return java.util.Collections.unmodifiableList(values);
         }
@@ -1405,7 +1405,8 @@ public final class EntitySpec {
      */
     public Integer declaredMaxPageSize() {
         if (declaredMaxPageSize != null) return declaredMaxPageSize;
-        return maxPageSizeOf(metaProperties("expose"));
+        Integer exposed = maxPageSizeOf(metaProperties("expose"));
+        return exposed != null ? exposed : maxPageSizeOf(metaProperties("service"));
     }
 
     /** maxPageSize=N among an @expose's parameters, as a whole number 1 or more; null otherwise. */
@@ -1669,7 +1670,7 @@ public final class EntitySpec {
 
     /** Entity name in constant form, e.g. Bookmark -> BOOKMARK. */
     public String constantName() {
-        return name.toUpperCase();
+        return name.toUpperCase(java.util.Locale.ROOT);
     }
 
     /**

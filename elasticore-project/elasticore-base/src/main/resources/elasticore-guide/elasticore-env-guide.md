@@ -13,9 +13,9 @@ elasticore:
   enable: true
   config:
     domainName: myDomain        # domain name (used for the generated package and file names)
-    framework: springboot3      # framework (springboot3)
+    framework: springboot       # read by nothing; the Spring Boot version is the build's
     mode: jpa                   # generation mode: jpa, mybatis, mongo, uml, dsl (several allowed, comma separated)
-    j2ee: 17                    # Jakarta EE version (17 or higher)
+    j2ee: jakarta               # 2.x code only: jakarta.* imports; any other value writes javax.*
   namespace:
     entity: com.example.domain.entity
     dto: com.example.domain.dto
@@ -31,6 +31,8 @@ elasticore:
   build names both lines (3.1.0) where a class named after the domain is written by both. It stops where a service calls what only its
   own `ShopOrderMapper` or `ShopOrderRepositoryHelper` had, which does not compile. For any other such class (`ShopOrderApiErrors`, the
   outbox) it gives a DSL warning, and for names that differ in case only (`shop`, `SHOP`): one file on Windows and macOS, two on Linux.
+- `enable`: `false` takes the domain out of the build as if its folder were not there: the generated files of it that you have
+  not edited are removed, and its tables are gone from the DDL. Put it back to `true` and they are written again.
 - `framework`: the target framework (`springboot3`)
 - `mode`: the code generation mode
 - `j2ee`: the Jakarta EE version (`17` or higher; javax is deprecated)
@@ -371,8 +373,8 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
 - **Value object (`@embeddable` + `@Embedded`)**: its fields are columns of the row (each with its own column name as in JPA; with `@embedded(work)` the name is prefixed,
   as in `work_street`). It is read from the row and from joined rows, and when all columns are empty the value is null. Sort and search
   are written like `homeAddress.city`. If the value is optional (no `!`), all its columns allow NULL.
-  **The DTO carries the value object as it is** (`CustomerDTO.homeAddress`) - so that an address can be sent and received. (The JPA layered DTO does not
-  carry it.)
+  **The DTO carries the value object as it is** (`CustomerDTO.homeAddress`) - so that an address can be sent and received. The JPA layered DTO
+  carries it too, since 3.1.
 - **Collection relation** (`lines: List<OrderLine> @OneToMany(mappedBy="order")`): it is read through the relation field of the target (`order`).
   - **Read**: for one row or one page, each collection is read with **one statement**, `IN (...)` over the keys of those rows, and distributed (500 keys at a time -
     the IN limit of Oracle). One page of orders plus their lines is three statements. The order is the key order of the target.
@@ -386,7 +388,7 @@ A SQL Server `UNIQUE` accepts only one NULL, so a `@unique` column that may be e
     an entity that has its own service (`@expose`, `@service`) is written only through that service.
   - A large value (`text`, `clob`, `blob`, a string over 4000 characters) is not in the sort list, and a search on it allows only `like`, prefix and suffix match
     (Oracle cannot compare or sort a CLOB).
-  - A collection without `mappedBy` (the join table of JPA), `@ManyToMany` and a value collection are refused.
+  - A collection without `mappedBy` whose entity points back is read by that field, with a DSL warning (3.1.0-rc6). One nothing points back to (the join table of JPA), `@ManyToMany` and a value collection are refused.
 - **Relation by id** (`@joinBy`): as in `customerId: long` and `customer: Customer @ManyToOne @joinBy(customerId)`,
   the row holds the id as a value and the relation only joins through that column. What you write is the id. This is the shape when you use `@owner(customerId)` in layered
   (hexagonal creates the two by itself).
@@ -465,7 +467,7 @@ every model change has to merge in the same place as the generated code, so ther
 search takes has a place of its own there: the empty `<sql id="searchCondition">` (`elasticore-dev-guide.md`, since 3.1.0).
 
 **What is still refused** (the build stops; nothing is dropped silently):
-- a collection without `mappedBy`, `@ManyToMany`, a value collection (`List<String>`, `string[]`), a collection of an entity of another domain
+- a collection whose entity does not point back, `@ManyToMany`, a value collection (`List<String>`, `string[]`), a collection of an entity of another domain
 - a value object inside a value object, or a relation inside one, two or more keys (`@IdClass`), a parent that is not `@abstract` (table inheritance),
   a type with no JDBC type (`UUID` and so on), a `@joinBy` that does not point to a value field of the row, a `@OneToOne(mappedBy)` whose other side does not hold the key
 - a key made by a sequence or UUID (`@sequence(SEQUENCE)` and so on - IDENTITY only), a `@sequence` that is not on the key
@@ -599,7 +601,7 @@ behaviour classes, the repository and query ports, `@invariant`, `@event`, `@fac
 way and run their API on a replica set (Testcontainers).
 
 **Not yet** (stops the build, or as said): a composite key; an `@abstract(entity)` hierarchy;
-`@ManyToMany`; a collection of another collection's documents without `mappedBy`; `@count`, `@onDelete`; DDL (none is
+`@ManyToMany`; a collection of another collection's documents that do not point back; `@count`, `@onDelete`; DDL (none is
 written). `elasticore-template-mongo` generates a shop, compiles it and runs its API on a real MongoDB (Testcontainers);
 `elasticore-template-kt-mongo` does the same in Kotlin, with the same tests.
 
@@ -720,7 +722,7 @@ For code that ElastiCORE did not generate, follow the Spring Boot 4 migration gu
 config:
   annotations:
     # ID generator
-    genid: "genid(io.elasticore.springboot3.util.IdUtils.newId)"
+    genid: "genid(io.elasticore.springboot3.util.IdUtils.newId)"   # written as @env:genid
 
     # applied when generating the Entity code (@entity: prefix)
     stringarray: "@entity:Convert(converter = io.elasticore.springboot3.util.StringArrayConverter.class)"
@@ -730,6 +732,20 @@ config:
     email: "@dto:Email(message = 'Invalid email format')"
     phone: "@dto:Pattern(regexp = '^[0-9-]+$', message = 'Invalid phone format')"
 ```
+
+**The array converters** keep an array in one text column, its values joined by `|`:
+
+| Value | In the column |
+|---|---|
+| `["a","b"]`, `[1,2]` | `a\|b`, `1\|2` |
+| a text with a `\|` in it | the `\|` as the character U+001F (Since: 3.1.0; before, it was read back as two texts) |
+| the text `null` | with the character U+001E before it (Since: 3.1.0) |
+| a null element | `null`: read as null in an `Integer[]`, as the text `null` in a `String[]` |
+| an empty array | an empty text (`Integer[]` since 3.1.0). An array of one empty text is stored the same, and read as an empty array |
+| null | NULL |
+
+Rows stored before 3.1.0 are read as they were. A text that holds U+001E or U+001F itself is refused when it is saved. Oracle keeps
+an empty text as NULL, so an empty array is read as null there. SQL of your own that splits the column at `|` sees the two marks.
 
 **Scope prefixes of an annotation:**
 - `@entity:` - applied only when generating the Entity class
@@ -741,7 +757,7 @@ config:
 entity:
   User:
     fields:
-      id: string @genid                  # generate the ID automatically
+      id: string @env:genid               # generate the ID automatically
       tags: string[] @env:stringarray     # apply StringArrayConverter
       email: string @env:email            # Email validation annotation
 ```
@@ -749,8 +765,8 @@ entity:
 The `@env:` prefix refers to an annotation defined in env.yml. It is replaced with the actual annotation code at build time.
 
 **genid setting:**
-- The `genid` key is handled specially: when an entity field uses `@genid`, the given ID generator method is registered in `@PrePersist`
-- Form: `genid(package.Class.method)`
+- A field marked `@env:genid` gets its key from the method the `genid` key names, in `@PrePersist`. A bare `@genid` does not read this setting
+- Form: `genid(package.Class.method)`; on one field alone, `@genid(package.Class.method)`
 
 **Masking personal data in responses** (`elasticore-springboot3` / `elasticore-springboot4`, since 3.0.261121):
 ```yaml
@@ -899,6 +915,10 @@ config:
   `<Domain>OutboxMessage` / `OutboxRepository` / `OutboxRecorder` / `OutboxRelay`
 - The event is recorded in the **same transaction** as the change, and after the commit it is sent through the application's `OutboxPublisher` bean
 - Send interval: `elasticore.outbox.relay-delay-ms` (default 5000; the app needs `@EnableScheduling`)
+- Sent messages are deleted after `elasticore.outbox.retention-days` (default 7); `elasticore.outbox.purge-delay-ms` is how often that is
+  looked at (default 3600000, an hour)
+- The payload is the event's JSON, written by the application's `ObjectMapper`. Without one - a batch job - dates are ISO text all the
+  same (`2026-12-30`; since 3.1.0 on Spring Boot 3, before they were arrays of numbers there)
 - Use cases: event integration between microservices (Kafka/RabbitMQ), webhooks to external systems, collecting audit logs
 - MongoDB (`mode: mongo`): the transaction is a MongoDB transaction, so **the server must be a replica set** (one node started with
   `--replSet` is enough); the domain also gets `<Domain>OutboxTransactions` - section 2.4
@@ -1039,9 +1059,10 @@ config:
   A search input (`members(search)`) leaves out a property whose input type would clash with another class's (`RoleInput` of `Role` and of `RoleDTO`), and says so; the REST search takes it.
 - What REST does not show, GraphQL does not either: a masked field (`@Mask`, a value object's too) is answered masked, and one without the read view (`@view`) is no field of the type. A field you answer with a `@SchemaMapping` of your own is yours to mask.
 - Refusals are GraphQL errors with the REST status and code in `extensions`: `NOT_FOUND` 404, `FORBIDDEN` 403, `BAD_REQUEST` 400,
-  `CONFLICT` 409 (a duplicate, a stale version, a state that does not allow the command), `UNPROCESSABLE` 422. A refusal of
-  the database or MongoDB says only its kind - code `unique`, `referenced`, `required`, `check`, `conflict` or `stale`, with
-  the REST API's sentence - never the driver's text, which names the SQL, the index and the value.
+  `CONFLICT` 409 (a duplicate, a stale version, a state that does not allow the command), `UNPROCESSABLE` 422. A refusal without a
+  code of its own has the one REST gives it (`not-found`, `forbidden`, `already-exists`, `invalid`), and the message is in the
+  language of the request where a message bundle has it (Since: 3.1.0). A refusal of the database or MongoDB says only its kind - code `required` or `check` with 400, `unique`, `referenced`, `conflict` or `stale`
+  with 409, and the REST API's sentence - never the driver's text, which names the SQL, the index and the value.
 - Several domains share one schema and one endpoint: different `path` values, or an entity of the same name served by two such
   domains, stop the build (`elcore3`) naming both domains. In your own `.graphqls`, write `extend type Query`, not `type Query`.
 - Dependencies: `implementation 'org.springframework.boot:spring-boot-starter-graphql'`
@@ -1205,7 +1226,7 @@ unit test; `"true"` keeps its meaning, and a model without `"contract"` generate
 - MongoDB: the tests run on the server `ELASTICORE_IT_MONGODB_URI` names (`mongodb://host:port`, database `elasticore_contract`) and are
   skipped without it; their rows stay, with unique values.
 - Covered: the field constraints, `@access`, `@Mask` and `export` in every mode, language and architecture (`@encrypt` where it is:
-  not MongoDB); the lifecycles and the invariants where they are written - ddd and hexagonal, JPA and MyBatis, Java and Kotlin. Not
+  not MongoDB); the lifecycles where they are written (layered too, since 3.1) and the invariants of ddd and hexagonal. Not
   yet: the `delete:` states of a lifecycle as a test of their own, a member's own constraints. A fractional bound of a float (`@max(0.1)`) is counted as skipped:
   a float holds no exact 0.1, and its check compares it widened to a double. So are a `@past` / `@future` time of day (past or
   future by the hour the test runs at), a lookahead the rest always holds (`@pattern('^(?=.*\\d)\\d+$')`: nothing matches the rest
@@ -1245,7 +1266,7 @@ config:
   is an enum or string with `@access(admin)`.
 
 ## 6-3. The language of the `--` labels (`labelLanguage`, 3.0)
-> **Works in:** the label file - the v3 bundles of a domain with an API (`@expose`), JPA, MyBatis, MongoDB, Java, Kotlin, every architecture; the refusals that read it - the invariant and lifecycle refusals, which the ddd and hexagonal bundles write (JPA, MyBatis, MongoDB since 3.1; Java, Kotlin) · **Not in:** layered (no such refusal), 2.x-compatible output (output = 'v2'), 2.x generator
+> **Works in:** the label file - the v3 bundles of a domain with an API (`@expose`), JPA, MyBatis, MongoDB, Java, Kotlin, every architecture; the refusals that read it - the lifecycle refusals (every architecture; layered since 3.1) and the invariant refusals of the ddd and hexagonal bundles (JPA, MyBatis, MongoDB since 3.1; Java, Kotlin) · **Not in:** 2.x-compatible output (output = 'v2'), 2.x generator
 
 ```yaml
 config:
@@ -1363,7 +1384,7 @@ config:
 | `min`, `max` | A number's bounds (`@min(0.01)`, `@max(999)`), only where there is one |
 | `readOnly` | No request writes it (`@readonly`, `@ref(...)`, a lifecycle's state, `@compute` in ddd and hexagonal ...). A read-only field says no `required`, lengths or bounds. A value of a related row (`@ref(product.name)`) is always read-only here: it is that row's own to change. The OpenAPI document says it of such a field where the application stores nothing sent for it (all but layered JPA) |
 | `writeOnly`, `version` | Only where it is so, and then `true` (from 3.1.0-rc6). `writeOnly`: a request writes the field and no answer shows it (`@writeonly`, `@password`, a `@view` without `read`). `version`: the `@jpa:Version` an update sends back as it was read. A field in no request and in no answer (`@jsonignore`) is not listed |
-| `html` | Markup the server cleans (`@html`) |
+| `html` | Markup the server cleans (a field of type `html`, or a text with `@html`) |
 | `options` | An enum's values: `value` (as the JSON sends it), `name` (the constant), `label` (in the request's language), `labels` (`label_ko` ... columns) |
 | `ref` | What the key points at: `entity`, `domain`, `key`, `search` (its `POST .../search`, where its controller serves one - for another domain's entity, as its `@expose` says) and `display` (`{field, of}`) only when the DTO has a field that shows that row, `productName @ref(product.name)` - the model has no other display field |
 
@@ -1405,8 +1426,8 @@ config:
 - Under MyBatis and MongoDB these say `null` (the build says why): `words` reaching none of its fields, one element of a list (`xItem`),
   a `@formula`, and (MyBatis) a large value searched by anything but text. MongoDB compares a number or an enum by `eq`,
   even for a `like`.
-- `actions` - what the caller of this request may do: `read`, `create`, `update`, `delete` and each command (ddd, hexagonal;
-  layered has none), those the controller serves - one it does not serve (`@expose(methods)`, `@readonly`, the update of a
+- `actions` - what the caller of this request may do: `read`, `create`, `update`, `delete` and each command (in layered
+  each move of `states:`), those the controller serves - one it does not serve (`@expose(methods)`, `@readonly`, the update of a
   root with nothing `@editable`) is left out. The pet store's PurchaseOrder (`read=owner|MANAGER, create=user, cancel=owner,
   delete=MANAGER&owner`, `ship` the administrator's; its lifecycle moves `ship` and `cancel`, and says `delete: CANCELLED`):
 
@@ -2229,9 +2250,9 @@ elasticore:
   enable: true
   config:
     domainName: rental
-    framework: springboot3
+    framework: springboot
     mode: jpa
-    j2ee: 17
+    j2ee: jakarta
     apiPath: "/api/v1"
     testCode: "true"
 

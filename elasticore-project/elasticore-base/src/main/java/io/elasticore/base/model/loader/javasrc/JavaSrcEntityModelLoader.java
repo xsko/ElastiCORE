@@ -53,19 +53,17 @@ public class JavaSrcEntityModelLoader extends AbstractModelLoader implements Con
         Items<Field> items = Items.create(Field.class);
 
         classDeclaration.getFields().forEach(fieldDeclaration -> {
-
             Map<String, Annotation> annotationMap = new HashMap<>();
-
 
             // Check annotations defined on field
             if (fieldDeclaration.getAnnotations().isNonEmpty()) {
 
                 for (AnnotationExpr annotation : fieldDeclaration.getAnnotations()) {
 
-                    String annotationName = annotation.getName().asString().toLowerCase();
+                    String annotationName = annotation.getName().asString().toLowerCase(java.util.Locale.ROOT);
                     String annotationFullTxt = annotationName;
 
-                    //System.out.println("Field annotation: " + annotationName);
+                    // System.out.println("Field annotation: " + annotationName);
 
                     Annotation annotation1 = Annotation.create(annotationName, annotationFullTxt, null);
                     annotationMap.put(annotationName, annotation1);
@@ -78,23 +76,23 @@ public class JavaSrcEntityModelLoader extends AbstractModelLoader implements Con
                 annotationMap.put("label", annotation1);
             });
 
-
             // Output field name and type
             fieldDeclaration.getVariables().forEach(variable -> {
                 String fieldNm = variable.getName().asString();
                 String type = variable.getType().asString();
 
-                //System.out.println("  - " + fieldNm +": "+type);
+                // System.out.println("  - " + fieldNm +": "+type);
 
-                Field field = Field.builder().name(fieldNm)
+                Field field = Field.builder()
+                        .name(fieldNm)
                         .type(type)
                         .isPrimaryKey(annotationMap.containsKey("id"))
                         .unique(annotationMap.containsKey("unique"))
-                        .annotationMap(annotationMap).build();
+                        .annotationMap(annotationMap)
+                        .build();
 
                 items.addItem(field);
             });
-
         });
 
         Entity entity = Entity.create(ctx.getDomainId(), entityNm, null, items);

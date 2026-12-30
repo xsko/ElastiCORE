@@ -36,7 +36,6 @@ unitCost:  money(10.2)!  @min(0.01, 'price must be positive')  @terms(price, 가
 |---|---|
 | 생명주기 단계 | `ship: PLACED -> SHIPPED` |
 | 업무 지표 | `revenue: sum(PurchaseOrder.total) where status != CANCELLED` |
-| 다른 컨텍스트의 이벤트 | `shop:OrderPlaced` |
 
 그래서 기능마다 새 문법이 늘지 않습니다.
 [DSL 가이드](../elasticore-project/elasticore-base/src/main/resources/elasticore-guide/ko/elasticore-dsl-guide.md)가 이 원칙으로 시작합니다.
@@ -46,7 +45,7 @@ unitCost:  money(10.2)!  @min(0.01, 'price must be positive')  @terms(price, 가
 비교 대상은 JHipster, Context Mapper, Sculptor, Spring Modulith, Amplication, Jmix, Wasp, Bootify 입니다
 ([자세한 비교와 출처](comparison.ko.md), 2026-10 확인).
 
-- **업무 규칙이 그 강제 코드를 생성합니다** (3.0 규칙 번들. 생명주기·불변식은 DDD·헥사고날 번들).
+- **업무 규칙이 그 강제 코드를 생성합니다** (3.0 규칙 번들. 불변식은 DDD·헥사고날 번들).
   - 생명주기, 동작별 권한, 행 소유, 불변식, 파생 값이 모델의 한 줄이고, 다시 생성되는 코드에서 강제됩니다.
     규칙을 어긴 요청은 정해진 HTTP 응답을 받습니다.
   - JDL 은 필드 검증까지만 다룹니다.
@@ -77,6 +76,7 @@ unitCost:  money(10.2)!  @min(0.01, 'price must be positive')  @terms(price, 가
 | 언어 | `language = 'kotlin'` | 같은 모델이 Kotlin 엔티티·서비스·컨트롤러로 |
 | 화면 코드 | `./gradlew elcore3ts` | TypeScript DTO·enum 라벨·타입 있는 API 클라이언트·검증 함수 |
 | 구조 | `architecture = 'ddd'` / `'hexagonal'` | 애그리거트 경계, 불변식, 도메인 이벤트, 포트·어댑터 패키지 |
+| 저장소 | `env.yml` 의 `mode: jpa` / `mybatis` / `mongo` | JPA 엔티티, MyBatis 매퍼와 XML, MongoDB 문서 |
 | Spring Boot | Boot 플러그인 버전 (자동) | Boot 4 면 Jackson 3 용 enum, Spring Data 4 에 맞는 Kotlin 등 |
 | 모듈 | `env.yml` namespace 에 `service: app-admin://com.acme.shop.service` | 서비스·컨트롤러만 다른 모듈에 생성 |
 | 일부만 | `env.yml` 에 `publisher: rules: [jpa-springboot-kt, ddd-aggregate, …]` | 필요한 규칙만 골라 조합 |

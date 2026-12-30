@@ -60,11 +60,18 @@ import java.util.Map;
  */
 final class HttpCodecs {
 
+    // null for a primitive is 0 or false, as on Jackson 2: the other side's reply is not ours to refuse.
     private static final JsonMapper JSON = JsonMapper.builder()
-            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(
+                    DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                    DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
             .build();
 
-    private static final XmlMapper XML = XmlMapper.builder().build();
+    private static final XmlMapper XML = XmlMapper.builder()
+            .disable(
+                    DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
+                    DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+            .build();
 
     /**
      * What a form's fields are read from: the JSON mapper, with WRITE_ONLY read as read-write
@@ -87,20 +94,29 @@ final class HttpCodecs {
     private static final ObjectWriter FORM_TEXT = FORM.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN);
 
     /** The codecs of a body in which nothing refers to a row: what each port wrote with before there was any other. */
-    static final HttpCodecs PLAIN = new HttpCodecs(JSON, XML, FORM, PARTS, JSON);
+    static final HttpCodecs PLAIN =
+            new HttpCodecs(JSON, XML, FORM, PARTS, JSON, HttpApiClient.DEFAULT_MAX_IN_MEMORY_SIZE);
 
     private final JsonMapper json;
     private final XmlMapper xml;
     private final JsonMapper form;
     private final JsonMapper parts;
     private final JsonMapper part;
+    private final int maxInMemorySize;
 
-    private HttpCodecs(JsonMapper json, XmlMapper xml, JsonMapper form, JsonMapper parts, JsonMapper part) {
+    private HttpCodecs(
+            JsonMapper json, XmlMapper xml, JsonMapper form, JsonMapper parts, JsonMapper part, int maxInMemorySize) {
         this.json = json;
         this.xml = xml;
         this.form = form;
         this.parts = parts;
         this.part = part;
+        this.maxInMemorySize = maxInMemorySize;
+    }
+
+    /** The same codecs for answers of so many bytes, -1 for any number. */
+    HttpCodecs reading(int bytes) {
+        return bytes == maxInMemorySize ? this : new HttpCodecs(json, xml, form, parts, part, bytes);
     }
 
     /** The codecs of a port: of a row its body refers to, they write what the port's interface says. */
@@ -114,7 +130,8 @@ final class HttpCodecs {
                 keeping(references, XML, XML.rebuild()).build(),
                 keeping(references, FORM, FORM.rebuild()).build(),
                 keeping(references, PARTS, PARTS.rebuild()).build(),
-                kept);
+                kept,
+                PLAIN.maxInMemorySize);
     }
 
     private static <B extends MapperBuilder<?, B>> B keeping(
@@ -310,6 +327,11 @@ final class HttpCodecs {
         }
     }
 
+    /** A date, an enum or a UUID as a query has it: its JSON text. */
+    static String text(Object value) {
+        return text(QUERY.<JsonNode>valueToTree(value));
+    }
+
     private static String text(JsonNode value) {
         return value.isString() ? value.stringValue() : content(json(value));
     }
@@ -370,6 +392,7 @@ final class HttpCodecs {
     }
 
     void configure(ClientCodecConfigurer configurer) {
+        configurer.defaultCodecs().maxInMemorySize(maxInMemorySize);
         configurer.defaultCodecs().jacksonJsonDecoder(
                 new JacksonJsonDecoder(JSON,
                         MediaType.APPLICATION_JSON,

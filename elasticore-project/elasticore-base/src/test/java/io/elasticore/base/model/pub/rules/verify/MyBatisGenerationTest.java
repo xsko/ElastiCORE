@@ -152,7 +152,7 @@ public class MyBatisGenerationTest {
                 + " FOREIGN KEY (customer_customer_id) REFERENCES customer (customer_id);"), text);
     }
 
-    /** A collection without mappedBy is a join table under JPA: refused, not dropped. */
+    /** A collection no field of its rows points back from is a join table under JPA: refused, not dropped. */
     @Test
     public void aCollectionWithoutMappedByIsRefusedNotDropped() throws Exception {
         File project = project(String.join("\n",
@@ -166,7 +166,6 @@ public class MyBatisGenerationTest {
                 "    meta: entity @expose(20)",
                 "    fields:",
                 "      itemId: long @id @sequence",
-                "      basket: Basket @ManyToOne",
                 ""), "mybatis");
         String log = run(project, 1);
         assertTrue(log.contains("Basket: mode: mybatis does not write items: a collection relation without mappedBy"), log);

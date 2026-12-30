@@ -56,11 +56,13 @@ interface SortableObject {
         val sortable = sortableProperties()
         val orders = ArrayList<Sort.Order>()
         for (param in sortTxt.split(",")) {
-            if (param.endsWith("+")) {
-                orders.add(Sort.Order.asc(SortCheck.sortable(param.substring(0, param.length - 1), sortable)))
-            } else if (param.endsWith("-")) {
-                orders.add(Sort.Order.desc(SortCheck.sortable(param.substring(0, param.length - 1), sortable)))
-            }
+            // Without a sign, ascending: name is name+.
+            var property = param.trim()
+            val descending = property.endsWith("-")
+            if (descending || property.endsWith("+")) property = property.dropLast(1).trim()
+            if (property.isEmpty()) continue
+            property = SortCheck.sortable(property, sortable)
+            orders.add(if (descending) Sort.Order.desc(property) else Sort.Order.asc(property))
         }
         return Sort.by(orders)
     }

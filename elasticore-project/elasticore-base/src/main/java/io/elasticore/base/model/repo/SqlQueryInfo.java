@@ -366,7 +366,7 @@ public class SqlQueryInfo {
                 this.namedParamList.add(nm.substring(1));
             }
 
-            String tmpSql = sql.trim().toLowerCase();
+            String tmpSql = sql.trim().toLowerCase(java.util.Locale.ROOT);
             if(tmpSql.indexOf("update")==0 || tmpSql.indexOf("delete")==0)
                 return;
 

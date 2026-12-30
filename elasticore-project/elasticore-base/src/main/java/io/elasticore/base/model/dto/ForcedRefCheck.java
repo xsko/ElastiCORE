@@ -67,7 +67,7 @@ public final class ForcedRefCheck {
                 continue;
             }
             Field rel = relation.field;
-            if (rel.hasAnnotation("notnull")) {
+            if (rel.hasAnnotation("notnull", "required", "nn")) {
                 out.refused.add(at + ": " + path[0] + " is required, so it cannot be cleared");
                 continue;
             }

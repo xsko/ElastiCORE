@@ -600,6 +600,21 @@ public final class RulesGenRunner {
      * explanation, rather than ending the JVM every other test runs in.
      */
     static int run(String[] args) {
+        String base = System.getProperty("elasticore.base.path");
+        try (RunLock lock = RunLock.of(new File(base != null ? base : System.getProperty("user.dir")))) {
+            if (lock != null) return runAlone(args);
+        }
+        io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] another build has been generating this project for ten"
+                + " minutes - stop it, and build again. Nothing was written.");
+        return 1;
+    }
+
+    /** Whether -Pdomain=shop,crm names the domain: by its whole name, as the 2.x generator reads it. */
+    private static boolean asked(String filter, String domain) {
+        return java.util.Arrays.asList(filter.trim().split("\\s*,\\s*")).contains(domain);
+    }
+
+    private static int runAlone(String[] args) {
         // The value types this engine writes and the 2.x generator does not
         // (Instant, UUID, short ...): on for this run, off after it, so a 2.x
         // generation in the same JVM resolves them as it always did.
@@ -736,6 +751,7 @@ public final class RulesGenRunner {
             return 1;
         }
         String domainFilter = System.getProperty("elasticore.domain");
+        if (domainFilter != null && domainFilter.trim().isEmpty()) domainFilter = null;
 
         // A multi-module project keeps its blueprints per module, and names
         // those modules the same way the 2.x extractor is told about them.
@@ -830,7 +846,7 @@ public final class RulesGenRunner {
             String mode = String.valueOf(model.getConfig("mode", "jpa"));
             java.util.List<String> modes = new ArrayList<String>();
             for (String m : mode.split(",")) {
-                if (!m.trim().isEmpty()) modes.add(m.trim().toLowerCase());
+                if (!m.trim().isEmpty()) modes.add(m.trim().toLowerCase(java.util.Locale.ROOT));
             }
             RulesConfig.Persistence persistence = RulesConfig.persistenceOfMode(mode);
             if (persistence == null || !persistence.generated()) {
@@ -1149,6 +1165,18 @@ public final class RulesGenRunner {
             }
         }
         if (domainFilter != null) {
+            java.util.Set<String> there = new java.util.TreeSet<String>();
+            boolean any = false;
+            for (String key : loader.contexts().keySet()) {
+                there.add(loader.domainDirNameOf(key));
+                any |= asked(domainFilter, loader.domainDirNameOf(key));
+            }
+            if (!any) {
+                io.elasticore.base.util.ConsoleLog.printWarn("[elcore3] -Pdomain=" + domainFilter
+                        + " is no domain of this project, and nothing was written - its domains: "
+                        + String.join(", ", there));
+                return 1;
+            }
             // A package a generated domain uses too is not only theirs: its
             // classes this run did not map are stale, not someone else's.
             // Those the other domain declares are its own there too.
@@ -1156,7 +1184,7 @@ public final class RulesGenRunner {
             java.util.Set<String> generated = new java.util.HashSet<String>();
             java.util.Set<String> types = new java.util.HashSet<String>();
             for (String key : loader.contexts().keySet()) {
-                boolean left = !domainFilter.contains(loader.domainDirNameOf(key));
+                boolean left = !asked(domainFilter, loader.domainDirNameOf(key));
                 for (ECoreModel m : loader.modelsOf(key)) {
                     for (String ns : new String[]{"entity", "enumeration"}) {
                         String pkg = m.getNamespace(ns);
@@ -1316,14 +1344,20 @@ public final class RulesGenRunner {
                 String domainDirName = loader.domainDirNameOf(en.getKey());
                 // The DDL and its history are the project's, whichever domain was asked for: written of one domain,
                 // the tables of another with a database of its own (ddl.separate) came into the project's.
-                if (domainFilter != null && (erd || squash) && !domainFilter.contains(domainDirName)) continue;
+                if (domainFilter != null && (erd || squash) && !asked(domainFilter, domainDirName)) continue;
                 runner.domainRoot = loader.moduleRootOf(en.getKey());
                 for (ECoreModel m : loader.modelsOf(en.getKey())) {
                     runner.workOn(m);
                     runner.packageModuleMap = m.getNamespaceModuleRedirectMap();
                     // A MyBatis domain's tables come from its model: the diagram builds it as elcore3 does.
                     if (erd && RulesConfig.mybatis(m.getConfig("mode"))) {
-                        runner.recordDdl(domainDirName, m, runner.tableSpecs(domainDirName, m, allModels));
+                        List<EntitySpec> specs = runner.tableSpecs(domainDirName, m, allModels);
+                        // The outbox has no entity: the rules that write its message name its table, and write none
+                        // here.
+                        if (runner.composesDomainModel())
+                            io.elasticore.base.model.pub.rules.mybatis.MyBatisSchemaRules.sayOutbox(
+                                    domainDirName, SpecFactory.fromDomain(domainDirName, m, specs));
+                        runner.recordDdl(domainDirName, m, specs);
                         continue;
                     }
                     // A MyBatis domain's tables come from its generated model, which elcore3 builds and writes itself.
@@ -1373,7 +1407,7 @@ public final class RulesGenRunner {
             runner.keptByNumber = EnumKeys.keptByNumber(allModels, runner.enumCodes, runner::projectSources);
         }
         for (String key : loader.contexts().keySet()) {
-            if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
+            if (domainFilter == null || asked(domainFilter, loader.domainDirNameOf(key)))
                 runner.toGenerate.addAll(loader.modelsOf(key));
         }
         runner.runModels = allModels;
@@ -1381,7 +1415,7 @@ public final class RulesGenRunner {
         runner.findDomainsOfOneName();
         for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
             String domainDirName = loader.domainDirNameOf(en.getKey());
-            if (domainFilter != null && !domainFilter.contains(domainDirName)) continue;
+            if (domainFilter != null && !asked(domainFilter, domainDirName)) continue;
             runner.domainRoot = loader.moduleRootOf(en.getKey());
             runner.domainDir = loader.domainDirOf(en.getKey());
             // A domain that still sets the removed supportAI is told so by the
@@ -1499,7 +1533,7 @@ public final class RulesGenRunner {
                 java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ECoreModel, Boolean>());
         for (String key : loader.contexts().keySet()) {
             // A client's run writes no column, unless the project has the client alone.
-            if (domainFilter == null || domainFilter.contains(loader.domainDirNameOf(key)))
+            if (domainFilter == null || asked(domainFilter, loader.domainDirNameOf(key)))
                 if (!typescript || !runner.holdsServerCode()) written.addAll(loader.modelsOf(key));
         }
         // Of a model that is refused already, the rules said it.
@@ -2573,6 +2607,11 @@ public final class RulesGenRunner {
     }
 
     private void shapeReferences(List<ECoreModel> models) {
+        // MongoDB has no table for the pairs: it asks for the mappedBy itself.
+        for (ECoreModel model : models) {
+            if (model != null && !RulesConfig.mongo(model.getConfig("mode")))
+                BackReferences.apply(model, (v3 && !typescript) || kotlin);
+        }
         if (!(v3 || kotlin || typescript)) {
             refusePasswordRefresh(models);
             return;
@@ -4130,6 +4169,7 @@ public final class RulesGenRunner {
                 model.getNamespace("entity"),
                 entities,
                 indexed);
+        if (mybatis) part.members = boundMembers(model);
         for (String name : mybatis ? new ArrayList<String>() : entities) {
             ArtifactTarget entity = target(model.getNamespace("entity"), name);
             if (notWrittenTo(entity) == null) continue;
@@ -4598,6 +4638,7 @@ public final class RulesGenRunner {
         if (contract == null)
             contract = new ContractTestSource(
                     runModels, contractServed, contractExported, contractBatchUpdated, contractBatchDeleted);
+        for (EntitySpec spec : specs) SpecFactory.documentSharedEnums(spec, model);
         ContractTestSource.Settings s = new ContractTestSource.Settings();
         s.kotlin = kotlin;
         s.boot4 = RulesConfig.springBootMajor() >= 4;
@@ -6674,6 +6715,7 @@ public final class RulesGenRunner {
     private boolean emit(EntitySpec spec, String target,
                       ArtifactTarget out, String... ruleSets) {
         String label = String.format("    %-12s %s", target, out.relativePath());
+        if ("srchdto".equals(target)) searchDtoFiles.add(out.fileName());
         try {
             // Rule sets required by this artifact are added on top of the
             // configured selection so a project-level choice cannot silently
@@ -8931,7 +8973,9 @@ public final class RulesGenRunner {
                         + " in the database before it runs, and in SQL you wrote yourself (" + UpgradeSection.GUIDE
                         + ", \"" + UpgradeSection.COLUMN + "\") - " + String.join("; ", columns) + ".");
             }
-            String changes = texts.isEmpty() ? "" : UpgradeSection.textSection(texts);
+            String changes = UpgradeSection.inverseSection(io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                    io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.INVERSE_ONE_TO_ONE));
+            if (!texts.isEmpty()) changes += UpgradeSection.textSection(texts);
             if (keys != null) changes += "\n" + UpgradeSection.enumKeys(keys.toString(), runner.enumKeySql(keys));
             if (!changes.isEmpty()) preview.upgrade(changes);
         } else {
@@ -9014,6 +9058,9 @@ public final class RulesGenRunner {
         }
     }
 
+    /** The classes this run writes as search DTOs: one the DSL declares has the name it was given. */
+    private final java.util.Set<String> searchDtoFiles = new java.util.HashSet<String>();
+
     /** Search DTOs whose properties differ from the merge base 3.x wrote, by cache key (issue 406). */
     private final Map<String, String> searchDtoChanges = new java.util.TreeMap<String, String>();
 
@@ -9022,6 +9069,7 @@ public final class RulesGenRunner {
      * property away says so - the next one has the new base and says nothing.
      */
     private void noteSearchDto(String key, String base, String generated) {
+        if (!searchDtoFiles.contains(baseName(new File(key)))) return;
         try {
             if (preview == null) {
                 String lost = UpgradeSection.lostFromSearch(key, base, generated);
@@ -9060,6 +9108,7 @@ public final class RulesGenRunner {
             s.cleanClashes.addAll(UpgradeSection.cleanClashes(pairs, sources));
             s.hookClashes.addAll(UpgradeSection.hookClashes(hooks, sources));
         }
+        lifecyclesByHand(s);
         java.util.Set<File> blueprints = new java.util.LinkedHashSet<File>();
         blueprints.add(canonical(new File(basePath, "src/main/resources/blueprint")));
         for (String r : moduleRoots.values()) blueprints.add(canonical(new File(r, "src/main/resources/blueprint")));
@@ -9094,6 +9143,49 @@ public final class RulesGenRunner {
             }
         }
         return s;
+    }
+
+    /**
+     * What a project wrote itself for a layered lifecycle, which 3.0 wrote nothing for: a method of its service with a
+     * command's name, a controller of its own at the command's path, and a line that sets the state on a DTO - the
+     * update no longer stores it.
+     */
+    private void lifecyclesByHand(UpgradeSection s) {
+        Map<String, String> commands = new java.util.TreeMap<String, String>();
+        Map<String, java.util.Set<String>> closed = new java.util.TreeMap<String, java.util.Set<String>>();
+        for (Map.Entry<String, String> en : io.elasticore.base.model.pub.rules.UpgradeNotes.of(
+                        io.elasticore.base.model.pub.rules.UpgradeNotes.Kind.LAYERED_LIFECYCLE)
+                .entrySet()) {
+            String entity = en.getKey().substring(en.getKey().indexOf(']') + 1).trim();
+            String[] v = en.getValue().split("\t", -1);
+            for (String command : v[0].split(",", 0)) {
+                if (!command.trim().isEmpty()) commands.put(entity + "#" + command.trim(), entity + "DTO");
+            }
+            java.util.Set<String> fields = new java.util.TreeSet<String>();
+            for (String field : (v.length > 1 ? v[1] : "").split(",", 0)) {
+                if (!field.trim().isEmpty()) fields.add(field.trim());
+            }
+            if (!fields.isEmpty()) closed.put(entity + "DTO", fields);
+        }
+        if (commands.isEmpty() && closed.isEmpty()) return;
+        Map<String, String> bases = new java.util.TreeMap<String, String>();
+        Map<String, String> sources = sourcesAsTheyAre(bases);
+        s.commandClashes.addAll(UpgradeSection.commandClashes(commands, sources));
+        // What the generator wrote last is not the developer's: only the lines added to it are.
+        for (String path : sources.keySet()) {
+            String last = cache == null ? null : cache.get(path);
+            if (last != null) bases.put(path, last);
+        }
+        s.stateWrites.addAll(settersOf(closed, sources, bases));
+    }
+
+    /** The lines that set one of the fields on a DTO of theirs, a file and DTO each. */
+    static java.util.List<String> settersOf(
+            Map<String, java.util.Set<String>> fieldsByDto, Map<String, String> sources, Map<String, String> bases) {
+        java.util.List<String> out = new ArrayList<String>();
+        for (String[] hit : settersFound(fieldsByDto, sources, bases))
+            out.add("`" + hit[0] + "`: sets " + hit[1] + " on a `" + hit[2] + "`");
+        return out;
     }
 
     /**
@@ -9145,6 +9237,7 @@ public final class RulesGenRunner {
         List<String> edited = new ArrayList<String>(done.withStatus("SKIP(user-modified"));
         edited.addAll(done.withStatus("UNCHANGED(your edits kept)"));
         edited.addAll(done.withStatus("KEPT"));
+        edited.addAll(done.withStatus("RENAMED"));
         List<String> unchanged = done.withStatus("UNCHANGED");
         int upToDate =
                 unchanged.size() - done.withStatus("UNCHANGED(your edits kept)").size();
@@ -9546,6 +9639,20 @@ public final class RulesGenRunner {
      */
     static java.util.List<String> serverSetWrites(
             Map<String, java.util.Set<String>> fieldsByDto, Map<String, String> sources, Map<String, String> bases) {
+        java.util.List<String> out = new ArrayList<String>();
+        for (String[] hit : settersFound(fieldsByDto, sources, bases)) {
+            out.add("[elcore3] " + hit[0] + ": sets " + hit[1] + " on a " + hit[2]
+                    + " - @readonly / @noinput, which the 3.0 code does not copy from a DTO to the entity: save"
+                    + " and update no longer store what is set there. Check each; a value the server decides"
+                    + " goes on the entity, in the service's beforeSave(entity, request)"
+                    + " (elasticore-migration-guide.md).");
+        }
+        return out;
+    }
+
+    /** Per source and DTO class: the path, the fields set with their lines, the DTO. */
+    private static java.util.List<String[]> settersFound(
+            Map<String, java.util.Set<String>> fieldsByDto, Map<String, String> sources, Map<String, String> bases) {
         // Per DTO, once: how a source declares a variable of it, and which field each setter name sets.
         Map<String, java.util.regex.Pattern[]> declarations =
                 new java.util.HashMap<String, java.util.regex.Pattern[]>();
@@ -9558,7 +9665,7 @@ public final class RulesGenRunner {
             }
             setters.put(dto.getKey(), bySetter);
         }
-        java.util.List<String> out = new ArrayList<String>();
+        java.util.List<String[]> out = new ArrayList<String[]>();
         for (Map.Entry<String, String> src : sources.entrySet()) {
             String text = null;
             String[] lines = null;
@@ -9592,11 +9699,7 @@ public final class RulesGenRunner {
                     }
                 }
                 if (hits.isEmpty()) continue;
-                out.add("[elcore3] " + src.getKey() + ": sets " + String.join(", ", hits) + " on a " + dto.getKey()
-                        + " - @readonly / @noinput, which the 3.0 code does not copy from a DTO to the entity: save"
-                        + " and update no longer store what is set there. Check each; a value the server decides"
-                        + " goes on the entity, in the service's beforeSave(entity, request)"
-                        + " (elasticore-migration-guide.md).");
+                out.add(new String[] {src.getKey(), String.join(", ", hits), dto.getKey()});
             }
         }
         return out;
@@ -9956,6 +10059,14 @@ public final class RulesGenRunner {
     /** A file changed this short a time ago may change once more without its time telling: it is not kept. */
     private static final long MAY_CHANGE_UNSEEN_MILLIS = 100;
 
+    /**
+     * Whether a later change of a file has another time than the one it has now. A time in whole seconds, as JDK 8 gives
+     * it on macOS, stands for every change within its second.
+     */
+    static boolean everyChangeShows(long changed, long now) {
+        return now - changed > MAY_CHANGE_UNSEEN_MILLIS + (changed % 1000 == 0 ? 1000 : 0);
+    }
+
     /** Adds the sources under a canonical directory. */
     private void sourcesUnder(File root, Map<File, String> sources) {
         if (!root.isDirectory()) return;
@@ -9991,7 +10102,7 @@ public final class RulesGenRunner {
             String text = readLf(f);
             if (text == null) return;
             read = new ReadSource(text, attributes.lastModifiedTime(), attributes.size());
-            if (now - read.changed.toMillis() > MAY_CHANGE_UNSEEN_MILLIS) readSources.put(f, read);
+            if (everyChangeShows(read.changed.toMillis(), now)) readSources.put(f, read);
             else readSources.remove(f);
         }
         sources.put(f, read.text);
@@ -10492,6 +10603,7 @@ public final class RulesGenRunner {
         // Another file only in a run that writes nothing, for one the build would move here (MovedFiles).
         File at = along().onDisk(file);
         if (at.isFile()) {
+            if (notUtf8(label, at, key)) return true;
             disk = readLf(at);
             if (disk == null) return false;
         }
@@ -10756,6 +10868,7 @@ public final class RulesGenRunner {
         // Another file only in a run that writes nothing, for one the build would move here (MovedFiles).
         File at = along().onDisk(file);
         if (at.isFile()) {
+            if (notUtf8(label, at, key)) return;
             disk = readLf(at);
             if (disk == null) {
                 failed++;
@@ -10931,10 +11044,36 @@ public final class RulesGenRunner {
     /** A file's text with LF line ends, or null when it cannot be read. */
     private static String readLf(File file) {
         try {
-            return new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
+            String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
                     .replace("\r\n", "\n");
+            // A byte order mark an editor put there: before the package line, it hid that line from the merge.
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
         } catch (IOException e) {
             return null;
+        }
+    }
+
+    /**
+     * Whether an edited file is UTF-8. Saved in another charset (MS949 on a Korean Windows), its text would be read
+     * with a mark in place of each letter, and the merge would write that back: it is left as it is, and the run fails.
+     */
+    private boolean notUtf8(String label, File file, String key) {
+        try {
+            StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(java.nio.file.Files.readAllBytes(file.toPath())));
+            return false;
+        } catch (java.nio.charset.CharacterCodingException e) {
+            failed++;
+            mergedKeys.add(key);
+            notes.add("[elcore3] " + key + " is not in UTF-8, so what you wrote in it cannot be merged - it is left as"
+                    + " it is; save it in UTF-8 and build again");
+            System.out.println(label + "  ERROR not in UTF-8");
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 

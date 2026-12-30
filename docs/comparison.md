@@ -15,14 +15,14 @@ sources are at the end. Products change - if one of these is out of date, please
 
 What ElastiCORE puts together, and no single tool below does:
 
-1. **Business rules are declarations that generate their enforcement** (the 3.0 rule bundles; lifecycles,
+1. **Business rules are declarations that generate their enforcement** (the 3.0 rule bundles;
    invariants and derived values in the DDD and hexagonal ones). A lifecycle (`ship: PLACED -> SHIPPED`),
    per-operation access and row ownership (`@access`, `@owner`), invariants, values fixed at order time
    (`@snapshot`) or derived (`@compute`), which states may be deleted - each one line, each enforced in regenerated
    code. A request that breaks a rule gets a defined HTTP answer (401, 403, 404, 409, 422) and a translatable error code;
    a value the server derives is simply not taken from the request. Screens get the same checks (`canShip(dto)`).
 2. **Generation never stops.** The model stays the single statement after the first day: regenerated files and files
-   you own are kept apart (base class + your class, generate-once files, edited files detected by content hash), and
+   you own are kept apart (base class + your class, generate-once files, edited files merged with the model's change), and
    a generated file the model no longer produces is removed (an edited one is reported instead).
 3. **Strategic DDD is enforced, not only drawn.** Bounded contexts declare what they use and publish; a type or an
    event taken across a boundary nobody opened fails generation, before anything is compiled. The context map is
@@ -148,8 +148,7 @@ An assistant can write anything, including what no DSL can express - and that fr
   coding problems reports that "the ratio of coding tasks with zero equal test output across different requests is
   75.76%, 51.00%, and 47.56%" on its three benchmarks, and that "setting the temperature to 0 does not guarantee
   determinism in code generation" (Ouyang et al., ACM TOSEM). The same DSL gives the same code, so a regeneration is
-  a safe operation and a diff shows only what the model changed (apart from the `//ecd:` header line of a rewritten
-  file).
+  a safe operation and a diff shows only what the model changed.
 - **Feedback.** A wrong DSL is refused, or warned about, with a sentence that says what is wrong - a short loop an
   agent can close by itself.
 
@@ -160,7 +159,7 @@ generated code alone - with hand-written code where the DSL ends (behaviour clas
 
 - A UI-first application where the front end is most of the work (JHipster, Jmix).
 - Exploring and discussing a context map with its relationship patterns (Context Mapper).
-- A system whose persistence is not relational or not JPA (MongoDB support exists but is narrower).
+- A system that keeps its data in something other than a relational database or MongoDB.
 - Logic that does not fit a declarative model - complex calculations, workflows across many aggregates. ElastiCORE
   leaves explicit places for that code, but it is code you write.
 

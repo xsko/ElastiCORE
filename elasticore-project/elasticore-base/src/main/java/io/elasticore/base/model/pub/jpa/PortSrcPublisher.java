@@ -166,7 +166,7 @@ public class PortSrcPublisher extends SrcFilePublisher {
 
         String type = portService.getMeta().getMetaAnnotationValue("type");
         if(type!=null) {
-            type = type.toLowerCase();
+            type = type.toLowerCase(java.util.Locale.ROOT);
             String id = portService.getIdentity().getDomainId() +"."+ portService.getIdentity().getName();
 
             if("http".equals(type)) {
@@ -304,7 +304,7 @@ public class PortSrcPublisher extends SrcFilePublisher {
             try {
                 properties = metaAnnotation.getProperties();
                 url = (String) properties.get("url");
-                httpMethod = properties.get("method").toString().toUpperCase();
+                httpMethod = properties.get("method").toString().toUpperCase(java.util.Locale.ROOT);
                 contentType = (String) properties.get("contentType");
             } catch (RuntimeException re) {
             }

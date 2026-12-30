@@ -360,16 +360,20 @@ public final class JsonViews {
      */
     public static String validateUpdate(SourceCode c, EntitySpec e, boolean isSkipNull) {
         String values = validateValues(c, e, isSkipNull);
+        String key = keyRequired(c, e);
+        return key.isEmpty() ? values : key + "\n        " + values;
+    }
+
+    /** The check that a request says which row it is for (400), of an update and of each row of a delete. */
+    public static String keyRequired(SourceCode c, EntitySpec e) {
         java.util.List<String> key = new java.util.ArrayList<String>();
         for (FieldSpec f : e.servedKey()) {
             key.add(RuleText.quote(f.name()));
             key.add(c.syntax().getter("dto", f.name()));
         }
-        if (c.compatible() || key.isEmpty()) return values;
+        if (c.compatible() || key.isEmpty()) return "";
         return c.syntax()
-                        .statement(
-                                "io.elasticore.springboot3.validation.RowKey.required(" + String.join(", ", key) + ")")
-                + "\n        " + values;
+                .statement("io.elasticore.springboot3.validation.RowKey.required(" + String.join(", ", key) + ")");
     }
 
     private static String validateValues(SourceCode c, EntitySpec e, boolean isSkipNull) {

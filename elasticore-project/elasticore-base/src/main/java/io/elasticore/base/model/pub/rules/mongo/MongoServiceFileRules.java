@@ -74,7 +74,8 @@ public class MongoServiceFileRules implements CodeRules {
                 .var("pkName", pk.name())
                 .var(
                         "validateUpdate",
-                        io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull));
+                        io.elasticore.base.model.pub.rules.base.JsonViews.validateUpdate(c, e, isSkipNull))
+                .var("keyRequired", io.elasticore.base.model.pub.rules.base.JsonViews.keyRequired(c, e));
 
         String type = syntax.nullableType(pk.typeName());
         boolean kotlin = syntax == Syntax.KOTLIN;
@@ -153,11 +154,7 @@ public class MongoServiceFileRules implements CodeRules {
                                     syntax.getter("entity", version.name()),
                                     syntax.javaClassLiteral(e.getName()),
                                     syntax.getter("dto", pk.name()))));
-            c.var(
-                    "createVersionReset",
-                    version.hasDslAny("primitive", "prim")
-                            ? ""
-                            : nl + syntax.statement(syntax.setter("entity", version.name(), "null")));
+            c.var("createVersionReset", nl + syntax.statement(syntax.setter("entity", version.name(), "null")));
         }
 
         StringBuilder create = new StringBuilder();

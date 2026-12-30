@@ -45,6 +45,7 @@ public class MigrationSquashTest {
         "elasticore.architecture",
         "elasticore.language",
         DdlConfig.DATABASES,
+        DdlConfig.COMMENTS,
         DdlConfig.MIGRATION,
         DdlConfig.ERD,
         DdlConfig.ERD_DIR,
@@ -125,6 +126,34 @@ public class MigrationSquashTest {
         // Again: it is one already.
         assertTrue(squash(project, "20260102000006", 0).contains("nothing to squash"));
         assertTrue(new File(project, MIGRATION + "/h2").list().length == 2);
+    }
+
+    /** With ddl comments, what the columns hold is in the one migration as it was in the ones it replaces. */
+    @Test
+    public void theCommentsOfTheColumnsStay() throws Exception {
+        System.setProperty(DdlConfig.COMMENTS, "true");
+        String before = model("nickname: string(20) -- what friends say");
+        String last = model("nickname: string(20)", "memo: string(50) -- a note", "grade: int -- one to five");
+        File project = committed("jpa", before);
+        build(project, model("nickname: string(20)", "memo: string(50) -- a memo"), "20260102000001");
+        build(project, last, "20260102000002");
+        squash(project, "20260102000003", 0);
+        File once = committed("jpa", before);
+        build(once, last, "20260102000003");
+        for (String db : ALL) {
+            String one = names(project, db)[1];
+            assertEquals(read(once, db, one), read(project, db, one), db);
+            assertTrue(read(project, db, one).contains("a note"), read(project, db, one));
+        }
+
+        // The labels alone, and the last one of the table: a migration of its own, and not none.
+        File labels = committed("jpa", before);
+        build(labels, model("nickname: string(20)"), "20260102000001");
+        String said = read(labels, "postgresql", names(labels, "postgresql")[1]);
+        squash(labels, "20260102000002", 0);
+        assertEquals(2, names(labels, "postgresql").length);
+        assertTrue(said.contains("COMMENT ON COLUMN"), said);
+        assertTrue(read(labels, "postgresql", names(labels, "postgresql")[1]).contains("COMMENT ON COLUMN"));
     }
 
     /** The names of the DSL are given to the columns of enumerations once: that migration is committed as it is. */

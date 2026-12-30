@@ -21,7 +21,8 @@
 |------|------|------|
 | DSL 변경 후 미생성 (stale) | `[ERROR]` + diff 표시 | 실패 (exit 1) |
 | 새 파일 미생성 | `[WARN]` 표시 | 실패 (exit 1) |
-| 사용자 수정 파일 | `[INFO]` 스킵 | 통과 |
+| 사용자 수정 파일 (보존 블록만 고친 파일도) | diff 표시 | 실패 (exit 1) |
+| DSL 경고 | 경고 표시 | 실패 (exit 1) |
 | 정상 (일치) | `[OK]` | 통과 |
 
 - 원격 리소스(HTTP) 다운로드를 스킵하고 로컬 캐시만 사용
@@ -109,6 +110,8 @@ infrastructure/persistence/ - Spring Data + 리포지터리 어댑터
 - 재생성 필요 시: 백업 후 파일 삭제 -> `./gradlew elcore` 실행
 
 ### 수정 가능/불가 파일
+3.0 코드에서는 생성된 파일을 모두 고쳐도 됩니다: 다음 빌드가 고친 내용과 모델의 변경을 병합합니다(`elasticore-env-guide.md` 9-2). 아래 표는 병합하지 않는 2.x 코드(`output = 'v2'`)의 것입니다.
+
 | 파일 | 수정 가능 여부 |
 |------|---------------|
 | `*CoreService.java` | X - 매 빌드마다 재생성 |
@@ -428,7 +431,7 @@ Specification<RentCompany> spec = Q.RentCompany.comName(Op.ILIKE, keyword, true)
 |----|-------------|------|
 | `EQ` | `equal` | 같음 |
 | `NEQ` | `notEqual` | 다름 |
-| `LIKE` | `like` | LIKE 검색 (`%value%`, 대소문자 구분). DSL 의 v3 `@search(like)` 는 대소문자를 무시하므로 손으로 같은 검색을 쓸 때는 `ILIKE` |
+| `LIKE` | `like` | LIKE 검색 (`%value%`, 대소문자 구분). DSL 의 v3 `@search(like)` 는 대소문자를 무시하므로 손으로 같은 검색을 쓸 때는 `ILIKE`. 여기와 아래 연산자에서 값의 `%`, `_` 는 와일드카드이고, `@search` 는 글자 그대로 찾음 |
 | `NOT_LIKE` | `notLike` | NOT LIKE |
 | `STARTS_WITH` | `like` | 접두 일치 (`value%`) |
 | `ENDS_WITH` | `like` | 접미 일치 (`%value`) |
@@ -452,7 +455,7 @@ Specification<RentCompany> spec = Q.RentCompany.comName(Op.ILIKE, keyword, true)
   **특정 DB에 종속되지 않고**(PostgreSQL 전용 `ILIKE`가 아님) 모든 DB에서 동일하게 동작합니다.
 - DSL의 대소문자 무시 패턴(`%__%` 이중 언더스코어)과 **동일한 SQL 의미**를 가지며, DSL 선언 클래스가
   아니라 런타임에 직접 파라미터로 조건을 구성할 때 사용합니다.
-- 사용 예: `Q.VendorInfo.vendorName().where(Op.ILIKE, keyword)` — 영문 데이터의 대소문자 무관 부분검색
+- 사용 예: `Q.VendorInfo.vendorName(Op.ILIKE, keyword)` — 영문 데이터의 대소문자 무관 부분검색
 
 ```java
 // 대소문자 무시 부분검색
@@ -489,7 +492,7 @@ JoinSpec<RentCompany> query = Q.$RentCompany.joinSpec();
 ```java
 .where(Q.RentCompany.comId(Op.EQ, "COM123"))
 .and(Q.RentCompany.status(Op.IN, List.of("ACTIVE", "PENDING")))
-.or(Q.RentCompany.comName(Op.LIKE, "%test%"))
+.or(Q.RentCompany.comName(Op.LIKE, "test"))
 ```
 
 ### 정렬
@@ -564,9 +567,8 @@ public class CustomerOrderSummary {   // filled by alias
 
 ### 서브쿼리
 ```java
-.subquery(Q.RentCompany.getComId(), Op.IN,
-    SubQuery.select(Q.Order.getCompanyId())
-        .from(Order.class)
+.subquery(Q.RentCompany.getComId(), SubQuery.Op.IN,
+    SubQuery.select(Q.Order.getCompanyId())   // the entity comes from the field
         .where(Q.Order.status(Op.EQ, "COMPLETED")))
 ```
 
@@ -590,7 +592,7 @@ List<RentCompany> results = repository.findAll(query);
 
 // Via EntityManager (projection support)
 List<RentalDTO> dtos = query.findAll(em, RentalDTO.class);
-List<RentalDTO> paged = query.findAll(em, RentalDTO.class, pageable);
+Page<RentalDTO> paged = query.findAll(em, RentalDTO.class, pageable);
 List<Map<String, Object>> maps = query.findAllAsMap(em);
 List<RentalDTO> rows = query.list(em, RentalDTO.class);   // filled by alias, as a DBMS port's result
 long count = query.count(em);
@@ -670,7 +672,8 @@ int updatedCount = Q.Product.updateSpec()
 
 ### 안전 장치
 - SET 절 없이 `execute()` 호출 시 `IllegalStateException` 발생
-- WHERE 조건 없이 `execute()` 호출 시 `IllegalArgumentException` 발생
+- WHERE 조건 없이 `execute()` 호출 시 `IllegalArgumentException` 발생. 값이 비어서 빠진 조건(`Q.Product.name(Op.EQ, name, true)`)과
+  언제나 참인 조건은 조건으로 치지 않습니다 (Since: 3.1.0)
 - 전체 업데이트 시 반드시 `whereAll()`을 명시적으로 호출해야 함
 
 ---
@@ -712,7 +715,8 @@ int deletedCount = Q.Product.deleteSpec()
 ```
 
 ### 안전 장치
-- WHERE 조건 없이 `execute()` 호출 시 `IllegalArgumentException` 발생
+- WHERE 조건 없이 `execute()` 호출 시 `IllegalArgumentException` 발생. 값이 비어서 빠진 조건(`Q.Product.name(Op.EQ, name, true)`)과
+  언제나 참인 조건은 조건으로 치지 않습니다 (Since: 3.1.0)
 - 전체 삭제 시 반드시 `whereAll()`을 명시적으로 호출해야 함
 - `count()`로 삭제 대상 건수를 사전 확인 가능
 
@@ -889,7 +893,7 @@ entity:
 ### 프로젝션 활용
 - 필요한 필드만 `select()` -> 네트워크/메모리 절약
 - `findAllAsMap(em)` -> DTO 클래스 없이 Map<String, Object>로 반환
-- `findAll(em, DtoClass.class)` -> 생성자 기반 DTO 프로젝션
+- `findAll(em, DtoClass.class)` -> 행을 DTO 로 반환, 속성마다 채움 (`Mapper.of`)
 
 ### 카운트 쿼리 최적화
 - 생성된 `withJoinFetches()` 와 `JoinSpec.fetchJoin()` 은 카운트 쿼리에서 자동으로 JOIN FETCH 제외

@@ -1594,7 +1594,8 @@ public final class OssieSemanticModelExporter {
         // A JSON column is text to the database but not a string to anyone
         // reading it; a large binary is nothing the vocabulary has a word for.
         String columnDef = field.getAnnotationValue("columndef");
-        if (columnDef != null && columnDef.trim().toLowerCase().startsWith("json")) return "Opaque";
+        if (columnDef != null
+                && columnDef.trim().toLowerCase(java.util.Locale.ROOT).startsWith("json")) return "Opaque";
 
         BaseFieldType t = field.getTypeInfo().getBaseFieldType();
         if (t == null) return "Opaque";

@@ -2,7 +2,7 @@ package io.elasticore.springboot3.validation;
 
 import java.util.List;
 
-/** The key of the row an update is for, asked by the generated services before they look for the row. */
+/** The key of the row an update or a delete is for, asked by the generated services before they look for the row. */
 public final class RowKey {
 
     private static final String CODE = "key.required";
@@ -11,7 +11,7 @@ public final class RowKey {
     private RowKey() {}
 
     /**
-     * Refuses an update that does not say which row it is for: a 400 that names the field.
+     * Refuses a request that does not say which row it is for: a 400 that names the field.
      *
      * @param namesAndValues each field of the key and what the request has for it: {@code "itemId", dto.getItemId()}
      */
@@ -19,7 +19,7 @@ public final class RowKey {
         for (int i = 0; i + 1 < namesAndValues.length; i += 2) {
             if (namesAndValues[i + 1] == null) {
                 throw new BadRequestException(
-                        CODE, "{0} is missing: it says which row to update", String.valueOf(namesAndValues[i]));
+                        CODE, "{0} is missing: it says which row is meant", String.valueOf(namesAndValues[i]));
             }
         }
     }

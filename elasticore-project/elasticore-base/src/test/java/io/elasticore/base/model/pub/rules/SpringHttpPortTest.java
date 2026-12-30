@@ -123,8 +123,15 @@ public class SpringHttpPortTest {
     public void theGroupCarriesTheDslDefaultsUnderTheRuntimesKeys() {
         String props = SpringHttpPorts.properties("erp", Collections.singletonList(port(true)));
         assertTrue(props.contains("spring.http.serviceclient.erp--credit-check-port.base-url=${erp.CreditCheckPort.url:https://credit.example.com/api}"), props);
-        assertTrue(props.contains("connect-timeout=${erp.CreditCheckPort.connectTimeout:2000}ms"), props);
-        assertTrue(props.contains("read-timeout=${erp.CreditCheckPort.readTimeout:${elasticore.http.readTimeout:90000}}ms"), props);
+        // Either spelling, as the port runtime reads them (PortSettings): the camel-case one first.
+        assertTrue(
+                props.contains("connect-timeout=${erp.CreditCheckPort.connectTimeout:"
+                        + "${erp.CreditCheckPort.connect-timeout:2000}}ms"),
+                props);
+        assertTrue(
+                props.contains("read-timeout=${erp.CreditCheckPort.readTimeout:${erp.CreditCheckPort.read-timeout:"
+                        + "${elasticore.http.readTimeout:${elasticore.http.read-timeout:90000}}}}ms"),
+                props);
         assertTrue(SpringHttpPorts.unsupported(port(true)).contains("@timeout(write=...)"));
 
         String config = SpringHttpPorts.configuration(Syntax.JAVA, "com.acme.erp.application.port.out",

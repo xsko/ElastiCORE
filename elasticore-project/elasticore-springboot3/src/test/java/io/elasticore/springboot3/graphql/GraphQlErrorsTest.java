@@ -6,16 +6,20 @@ import io.elasticore.springboot3.http.PortCallException;
 import io.elasticore.springboot3.security.ForbiddenException;
 import io.elasticore.springboot3.security.NotSignedInException;
 import io.elasticore.springboot3.validation.BadRequestException;
+import io.elasticore.springboot3.validation.ConflictException;
 import io.elasticore.springboot3.validation.InvariantViolationException;
+import io.elasticore.springboot3.validation.NotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -183,7 +187,81 @@ class GraphQlErrorsTest {
     void theServicesOwnDuplicateKeepsItsMessage() {
         GraphQLError e = resolve(new DuplicateKeyException("Customer 5 already exists; update it instead"));
         assertThat(e.getMessage()).isEqualTo("Customer 5 already exists; update it instead");
-        assertThat(e.getExtensions()).doesNotContainKey("code");
+        assertThat(e.getExtensions()).containsEntry("code", "already-exists");
+    }
+
+    private void isAnswered(Throwable ex, String type, int status, String code) {
+        GraphQLError e = resolve(ex);
+        assertThat(e.getErrorType().toString()).isEqualTo(type);
+        assertThat(e.getExtensions()).containsEntry("status", status).containsEntry("code", code);
+    }
+
+    /** The code the generated ApiErrors gives a refusal that names none of its own (apiErrors.tmpl). */
+    @Test
+    void aRefusalWithoutACodeHasTheRestApis() {
+        isAnswered(new jakarta.persistence.EntityNotFoundException("no row"), "NOT_FOUND", 404, "not-found");
+        isAnswered(new NotFoundException("no row"), "NOT_FOUND", 404, "not-found");
+        isAnswered(new ForbiddenException("not yours"), "FORBIDDEN", 403, "forbidden");
+        isAnswered(new NotSignedInException("sign in"), "UNAUTHORIZED", 401, "not-signed-in");
+        isAnswered(new BadRequestException("bad"), "BAD_REQUEST", 400, "bad-request");
+        isAnswered(new ConstraintViolationException("x", null), "BAD_REQUEST", 400, "invalid");
+        isAnswered(new ConflictException("nothing left"), "CONFLICT", 409, "conflict");
+        isAnswered(new InvariantViolationException("no code"), "UNPROCESSABLE", 422, "refused");
+        isAnswered(new PortCallException("down"), "BAD_GATEWAY", 502, "upstream");
+        isAnswered(new ConflictException("loan.none", "nothing left"), "CONFLICT", 409, "loan.none");
+        isAnswered(new InvariantViolationException("state.x", "no"), "CONFLICT", 409, "state.x");
+        isAnswered(new InvariantViolationException("reference.x", "no"), "NOT_FOUND", 404, "reference.x");
+    }
+
+    /** What is wrong with the request is 400 there and here; what the stored rows refuse is 409. */
+    @Test
+    void aMissingOrRefusedValueIsTheRequestsFault() {
+        isAnswered(
+                new DataIntegrityViolationException("x", new java.sql.SQLException("NULL not allowed", "23502")),
+                "BAD_REQUEST",
+                400,
+                "required");
+        isAnswered(
+                new DataIntegrityViolationException("x", new java.sql.SQLException("CHECK (PRICE > 0)", "23514")),
+                "BAD_REQUEST",
+                400,
+                "check");
+        isAnswered(
+                new DataIntegrityViolationException("x", new java.sql.SQLException("taken", "23505")),
+                "CONFLICT",
+                409,
+                "unique");
+    }
+
+    /** The reason alone: a ResponseStatusException's message is '502 BAD_GATEWAY "..."'. */
+    @Test
+    void aFailedCallSaysItsReason() {
+        assertThat(resolve(new PortCallException("The carrier does not answer."))
+                        .getMessage())
+                .isEqualTo("The carrier does not answer.");
+        assertThat(resolve(new PortCallException((String) null)).getMessage()).isEqualTo("BAD_GATEWAY");
+    }
+
+    /** By the domains' bundles, as REST says it: sample-messages_ko and crm-messages_ko here. */
+    @Test
+    void aRefusalIsSaidInTheRequestsLanguage() {
+        LocaleContextHolder.setLocale(Locale.KOREAN);
+        try {
+            assertThat(resolve(new ConflictException("deal.closed", "The deal is closed."))
+                            .getMessage())
+                    .startsWith("닫힌 거래는");
+            assertThat(resolve(new InvariantViolationException(
+                                    "state.Order.status.ship", "cannot ship", "PLACED", "PAID"))
+                            .getMessage())
+                    .isEqualTo("주문 상태가 PLACED이면 배송할 수 없습니다 (PAID)");
+            var violations =
+                    Validation.buildDefaultValidatorFactory().getValidator().validate(new Form());
+            GraphQLError e = resolve(new ConstraintViolationException("invalid", violations));
+            assertThat(e.getMessage()).isEqualTo("name: 널이어서는 안됩니다");
+            assertThat(e.getExtensions().get("errors").toString()).contains("code=NotNull", "널이어서는 안됩니다");
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @Test

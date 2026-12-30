@@ -1103,19 +1103,19 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
             }
         } else if (fieldType == BaseFieldType.P_LONG || fieldType == BaseFieldType.LONG) {
             // Check if user already added L postfix
-            if (!val.toUpperCase().endsWith("L")) {
+            if (!val.toUpperCase(java.util.Locale.ROOT).endsWith("L")) {
                 val = val + "L";
             }
             return " = " + val;
         } else if (fieldType == BaseFieldType.P_FLOAT || fieldType == BaseFieldType.FLOAT) {
             // Check if user already added F postfix
-            if (!val.toUpperCase().endsWith("F")) {
+            if (!val.toUpperCase(java.util.Locale.ROOT).endsWith("F")) {
                 val = val + "F";
             }
             return " = " + val;
         } else if (fieldType == BaseFieldType.P_DOUBLE || fieldType == BaseFieldType.DOUBLE) {
             // Check if user already added D postfix (D is optional for double)
-            if (!val.toUpperCase().endsWith("D") && !val.contains(".")) {
+            if (!val.toUpperCase(java.util.Locale.ROOT).endsWith("D") && !val.contains(".")) {
                 val = val + ".0"; // Add decimal point for integer values
             }
             return " = " + val;
@@ -1140,7 +1140,7 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
                 if(type==null || type.isEmpty()) {
                     type = "IDENTITY";
                 }
-                paragraph.add("@GeneratedValue(strategy = GenerationType.%s)",type.toUpperCase());
+                paragraph.add("@GeneratedValue(strategy = GenerationType.%s)", type.toUpperCase(java.util.Locale.ROOT));
             }
 
         } else {
@@ -1245,11 +1245,8 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
         } else if (typeInfo.isList()) {
             if (isEntityType) {
 
-
-                if (fetchType == null)
-                    fetchType = "LAZY";
-                else
-                    fetchType = fetchType.toUpperCase();
+                if (fetchType == null) fetchType = "LAZY";
+                else fetchType = fetchType.toUpperCase(java.util.Locale.ROOT);
 
                 String extPropsTxt = "";
                 if (field.hasAnnotation(EntityAnnotation.CASCADE)) {
@@ -1296,7 +1293,7 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
 
                 if(cascade.isEmpty()) {
                     if (fetchType != null) {
-                        fetchType = fetchType.toUpperCase();
+                        fetchType = fetchType.toUpperCase(java.util.Locale.ROOT);
                         paragraph.add("@%s(fetch = FetchType.%s)", relationType, fetchType);
 
 
@@ -1305,7 +1302,7 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
                     }
                 }else {
                     if (fetchType != null) {
-                        fetchType = fetchType.toUpperCase();
+                        fetchType = fetchType.toUpperCase(java.util.Locale.ROOT);
                         paragraph.add("@%s(fetch = FetchType.%s,%s)", relationType, fetchType,cascade);
 
 

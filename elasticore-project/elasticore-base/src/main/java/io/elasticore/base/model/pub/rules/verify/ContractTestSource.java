@@ -808,6 +808,8 @@ final class ContractTestSource {
         Entity entity = m.getEntityModels().findByName(name);
         if (entity == null) return null;
         EntitySpec found = SpecFactory.fromEntity(entity, m, m.getInternalDomainName());
+        // The codes of an enumeration of another domain, too: a request sends them, not the constant's name.
+        SpecFactory.documentSharedEnums(found, m);
         specs.put(k, found);
         modelOf.put(found, m);
         return found;

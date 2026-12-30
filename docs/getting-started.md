@@ -174,6 +174,6 @@ for what it commits, such as the DDL ("Check in CI" in the rule guide).
 
 ## Building ElastiCORE from source
 
-Run `./gradlew publishToMavenLocal` in a clone of this repository — on a JDK 17 to 22; the build downloads the JDK 8
+Run `./gradlew publishToMavenLocal` in a clone of this repository — on a JDK 17 to 24; the build downloads the JDK 8
 and 17 toolchains it compiles with if the machine lacks them — and put `mavenLocal()` first in both repository lists
 of your project.

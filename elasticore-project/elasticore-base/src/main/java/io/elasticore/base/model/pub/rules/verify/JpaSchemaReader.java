@@ -59,6 +59,16 @@ public final class JpaSchemaReader {
         return warnings;
     }
 
+    private static final java.util.regex.Pattern MAPPED = java.util.regex.Pattern.compile(
+            "@(jakarta\\.persistence\\.|javax\\.persistence\\.)?" + "(Entity|MappedSuperclass|Embeddable)\\b");
+
+    private final List<String> unread = new ArrayList<String>();
+
+    /** The sources that map a table and could not be read, by file name: what they map is not known. */
+    public List<String> unread() {
+        return unread;
+    }
+
     /**
      * The columns left out because their type has no column type - a type that did not resolve, most
      * often - by field (Board.pinnedMemo) to the column's name (pinned_memo). A run that drops such a
@@ -202,15 +212,17 @@ public final class JpaSchemaReader {
             List<File> files = new ArrayList<File>();
             collect(root, files);
             for (File f : files) {
+                String text = "";
                 try {
                     if (!left.isEmpty() && left.contains(f.getCanonicalFile())) continue;
-                    String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                    text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
                     if (!text.contains("jakarta.persistence") && !text.contains("javax.persistence")
                             && !text.contains("AttributeConverter") && !text.contains("enum ")) continue;
                     if (f.getName().endsWith(".java")) readJava(text, f);
                     else readKotlin(text, f);
                 } catch (IOException | RuntimeException e) {
                     warnings.add(f.getName() + ": not read (" + e.getMessage() + ")");
+                    if (MAPPED.matcher(text).find()) unread.add(f.getName());
                 }
             }
         }
@@ -258,6 +270,7 @@ public final class JpaSchemaReader {
             }
         } catch (Exception ex) {
             warnings.add(file.getName() + ": not read (" + ex.getMessage() + ")");
+            unread.add(file.getName());
         }
         return this;
     }
@@ -275,6 +288,7 @@ public final class JpaSchemaReader {
                     else readKotlin(text, f);
                 } catch (IOException | RuntimeException e) {
                     warnings.add(f.getName() + ": not read (" + e.getMessage() + ")");
+                    unread.add(f.getName());
                 }
                 return classes.get(fqcn);
             }

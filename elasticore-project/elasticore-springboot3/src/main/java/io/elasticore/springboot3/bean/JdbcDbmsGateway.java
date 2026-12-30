@@ -2,19 +2,25 @@ package io.elasticore.springboot3.bean;
 
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import io.elasticore.springboot3.entity.EnumCodes;
 import org.springframework.jdbc.core.SqlTypeValue;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
 import java.sql.ResultSetMetaData;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 
 /**
  * Runs a DBMS port's SQL through JDBC, for an application with no JPA - a
@@ -34,14 +40,19 @@ public class JdbcDbmsGateway extends SqlPortGateway {
 
     public JdbcDbmsGateway(DataSource dataSource) {
         this.primary = new NamedParameterJdbcTemplate(dataSource);
+        named.put("primary", primary);
     }
 
     /** The application's DataSources by bean name, for a port that names its datasource. */
     @Autowired(required = false)
+    @SuppressWarnings("ReferenceEquality") // the bean itself: one data source, under each of its names
     public void setDataSources(Map<String, DataSource> dataSources) {
         if (dataSources == null) return;
         for (Map.Entry<String, DataSource> entry : dataSources.entrySet()) {
-            NamedParameterJdbcTemplate template = new NamedParameterJdbcTemplate(entry.getValue());
+            NamedParameterJdbcTemplate template =
+                    entry.getValue() == primary.getJdbcTemplate().getDataSource()
+                            ? primary
+                            : new NamedParameterJdbcTemplate(entry.getValue());
             named.put(entry.getKey(), template);
             if (entry.getKey().endsWith("DataSource") && entry.getKey().length() > "DataSource".length()) {
                 named.put(entry.getKey().substring(0, entry.getKey().length() - "DataSource".length()), template);
@@ -52,7 +63,19 @@ public class JdbcDbmsGateway extends SqlPortGateway {
     private NamedParameterJdbcTemplate jdbc(String dataSource) {
         if (dataSource == null || dataSource.isEmpty() || "primary".equals(dataSource)) return primary;
         NamedParameterJdbcTemplate t = named.get(dataSource);
-        return t != null ? t : primary;
+        return t != null ? t : unknown(dataSource, named, primary);
+    }
+
+    /** A connection that commits by itself is in no transaction: the writes get one of their own on it. */
+    @Override
+    protected int inTransaction(String dataSource, IntSupplier writes) {
+        JdbcTemplate jdbc = jdbc(dataSource).getJdbcTemplate();
+        if (!Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) Connection::getAutoCommit))) {
+            return writes.getAsInt();
+        }
+        Integer changed = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()))
+                .execute(status -> writes.getAsInt());
+        return changed == null ? 0 : changed;
     }
 
     @Override

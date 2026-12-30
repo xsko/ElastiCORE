@@ -269,8 +269,11 @@ public final class RuleEngine {
                     // per domain: it would never run, and nothing would say so.
                     io.elasticore.base.util.ConsoleLog.printWarn(String.format(
                             "[rules] %s.%s never runs: target '%s' is made once per %s, so the rule must take (%s).",
-                            rs.getClass().getSimpleName(), m.getName(), target,
-                            specType.getSimpleName().replace("Spec", "").toLowerCase(), specType.getSimpleName()));
+                            rs.getClass().getSimpleName(),
+                            m.getName(),
+                            target,
+                            specType.getSimpleName().replace("Spec", "").toLowerCase(java.util.Locale.ROOT),
+                            specType.getSimpleName()));
                 }
             }
             index++;

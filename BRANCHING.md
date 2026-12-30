@@ -25,7 +25,7 @@ vulnerability: [SECURITY.md](SECURITY.md).
 1. **Fix the oldest supported line first, then carry the fix forward**
    (here: `release/3.0` first, then `main`).
    `git cherry-pick -x <commit>` onto the newer line, so the commit records
-   where it came from. Write the entry in `elasticore-history.md` of both
+   where it came from. The change carries its `changes/` fragment on both
    lines.
 2. **Spring Boot versions are not branches.** 3.x supports Spring Boot 3 and
    4 from one branch: `elasticore-springboot3` / `elasticore-springboot4`

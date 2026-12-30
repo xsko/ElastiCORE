@@ -536,7 +536,7 @@ joinedOn:  date @readonly @default(now)       # 오늘
 **매번 바뀌는** 값은 `@jpa:org.springframework.data.annotation.LastModifiedDate` 와 `@EnableJpaAuditing` 을 씁니다.
 
 #### @notnull / @notblank / @required
-NOT NULL 제약. `@Column(nullable = false)` 생성. `@id`와 함께 사용 불필요.
+`@notnull` 과 `@required` 는 `!` 와 같은 NOT NULL 제약입니다: `@Column(nullable = false)`. `@notblank` 는 DTO 의 검사입니다. NOT NULL 컬럼이 필요하면 `!` 를 함께 적습니다. `@id` 에는 필요 없습니다.
 ```yaml
 email: string(100) @notnull
 ```
@@ -844,7 +844,7 @@ articles: List<Article> @dtype(List<ArticleDTO>)
 
 #### @fetchjoin
 > **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) - to-one 관계는 어차피 한 단계 모두 조인됨 (생성 안 됨)
-N+1 방지를 위한 JOIN FETCH. Service의 `withJoinFetches()`에서 적용 - 페이지 검색(`findBySearch`)이 씀. count 쿼리에서 자동 제외.
+N+1 방지를 위한 JOIN FETCH. Service의 `withJoinFetches()`에서 적용 - 페이지 검색(`findBySearch`)이 씀. count 쿼리에서 자동 제외. 행은 `DISTINCT` 로 읽음. 엔티티나 함께 읽는 엔티티에 `text`, `longtext`, `html`, `clob`, `blob`, `json` 필드가 있으면 이를 비교하지 못하는 DB 가 있어 `DISTINCT` 를 쓰지 않음. 이때 목록의 행에 거는 직접 만든 조건은 조인 대신 `exists` 로 작성 (3.1.0-rc6 부터).
 2.x 코드와 v3 번들(3.0.261029-rc4 부터) 모두.
 ```yaml
 postMan: PostMan @fetchjoin
@@ -890,7 +890,7 @@ couponCode: string(20) @transient   # 주문과 함께 받아 서비스가 읽�
 - `schema.yml`에는 `@Transient`로 표시된다.
 
 ### 2.5 JPA 관계
-> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 `@ManyToMany`, `mappedBy` 없는 컬렉션, 멤버 안의 컬렉션이나 다른 도메인 엔티티의 컬렉션, 그리고 layered 에서 자기 서비스 없이 to-one `@cascade` 로 잡힌 멤버 (빌드 중단)
+> **동작:** JPA, MyBatis (mode: mybatis) · **안 됨:** MyBatis (mode: mybatis) 에서 `@ManyToMany`, 되가리키는 필드가 없는 엔티티의 컬렉션, 멤버 안의 컬렉션이나 다른 도메인 엔티티의 컬렉션, 그리고 layered 에서 자기 서비스 없이 to-one `@cascade` 로 잡힌 멤버 (빌드 중단)
 
 Entity 타입 필드는 **기본적으로 `@ManyToOne`이 자동 적용**됩니다. `@OneToOne`, `@ManyToMany`를 사용하는 경우에만 명시적으로 지정하면 됩니다.
 
@@ -899,7 +899,7 @@ Entity 타입 필드는 **기본적으로 `@ManyToOne`이 자동 적용**됩니�
 board: Board                    # @ManyToOne 생략 가능
 board: Board @ManyToOne         # 명시적 지정 (동일 결과)
 
-# @OneToMany
+# @OneToMany (mappedBy 를 빼면 Article 에서 타입이 Board 인 첫 필드를 쓰고 경고합니다)
 articles: List<Article> @OneToMany(mappedBy="board")
 
 # @ManyToMany + cascade
@@ -1228,6 +1228,9 @@ Member:
 | `customer: Customer @fetch(EAGER)` | 관계를 그 행과 함께 읽음 (`fetch = FetchType.EAGER`). layered 에서는 컬렉션도 | JPA |
 | `customer: Customer @joinField(customerId)` | `@joinBy(customerId)` 와 같음 (2.5) | JPA, MyBatis |
 | `body: string @lob` | 최대 길이가 없는 문자열 (`SqlTypes.LONG32VARCHAR`) | JPA, MyBatis |
+| `code: string(20) @unique` | 같은 값을 한 번만 저장: `@Column(unique = true)` 와 DDL 의 유일 제약 | JPA, MyBatis, MongoDB |
+| `customer: Customer @objectref` | 다른 애그리거트로 가는 참조를 객체로 둠. 없으면 필드가 그 키 `customerId` 가 됨 (ddd, hexagonal) | 모든 저장소 |
+| `meta: entity @immutable` | 행을 수정하지 않음 (`@Immutable`, Hibernate) | JPA |
 | `meta: entity @DynamicInsert` | 값이 있는 컬럼만 insert 에 적음 (Hibernate) | JPA |
 | `meta: dto @template(Order) @implements(java.lang.Cloneable)` | DTO 클래스가 그 인터페이스를 구현 | 모든 저장소 |
 | `meta: dto @template(Order) @includeNull` | 값이 없는 필드도 `null` 로 내보냄. 없으면 그 필드를 뺌 | 모든 저장소 |

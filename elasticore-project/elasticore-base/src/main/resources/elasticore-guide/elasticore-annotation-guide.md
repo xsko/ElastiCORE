@@ -536,7 +536,7 @@ left out of the DTO). The default of a `timestamp`, whether `now` or another val
 **changes every time**, such as the last modified time, use `@jpa:org.springframework.data.annotation.LastModifiedDate` and `@EnableJpaAuditing`.
 
 #### @notnull / @notblank / @required
-NOT NULL constraint. Generates `@Column(nullable = false)`. Not needed together with `@id`.
+`@notnull` and `@required` are the NOT NULL constraint, the same as `!`: `@Column(nullable = false)`. `@notblank` is a check of the DTO; for a NOT NULL column write `!` with it. Not needed with `@id`.
 ```yaml
 email: string(100) @notnull
 ```
@@ -844,7 +844,7 @@ Any other pair - `code: string(20) @dtype(Integer)`, `total: long @dtype(Integer
 
 #### @fetchjoin
 > **Works in:** JPA · **Not in:** MyBatis (mode: mybatis) - every to-one relation is joined one level anyway (not generated)
-JOIN FETCH to avoid N+1. Applied in the Service's `withJoinFetches()` - used by the page search (`findBySearch`). Automatically excluded from the count query.
+JOIN FETCH to avoid N+1. Applied in the Service's `withJoinFetches()` - used by the page search (`findBySearch`). Automatically excluded from the count query. The rows are asked for with `DISTINCT`, unless the entity or what it fetches has a `text`, `longtext`, `html`, `clob`, `blob` or `json` field, which not every database compares: write a condition of your own on the rows of a list with `exists` then, not with a join (since 3.1.0-rc6).
 Both 2.x code and the v3 bundles (from 3.0.261029-rc4).
 ```yaml
 postMan: PostMan @fetchjoin
@@ -890,7 +890,7 @@ couponCode: string(20) @transient   # sent with the order, read by the service, 
 - In `schema.yml` it is shown as `@Transient`.
 
 ### 2.5 JPA relations
-> **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for `@ManyToMany`, a collection without `mappedBy`, a collection inside a member or of another domain's entity, and, in layered, a member held by a to-one `@cascade` without a service of its own (stops the build)
+> **Works in:** JPA, MyBatis (mode: mybatis) · **Not in:** MyBatis (mode: mybatis) for `@ManyToMany`, a collection whose entity does not point back, a collection inside a member or of another domain's entity, and, in layered, a member held by a to-one `@cascade` without a service of its own (stops the build)
 
 An Entity-typed field gets **`@ManyToOne` applied automatically by default**. You only need to specify it explicitly when you use `@OneToOne` or `@ManyToMany`.
 
@@ -899,7 +899,7 @@ An Entity-typed field gets **`@ManyToOne` applied automatically by default**. Yo
 board: Board                    # @ManyToOne can be omitted
 board: Board @ManyToOne         # explicit (same result)
 
-# @OneToMany
+# @OneToMany (without mappedBy the first field of Article that is a Board is taken, with a warning)
 articles: List<Article> @OneToMany(mappedBy="board")
 
 # @ManyToMany + cascade
@@ -1228,6 +1228,9 @@ columns are: a BI or AI tool that writes its queries from the model is not offer
 | `customer: Customer @fetch(EAGER)` | the relation is loaded with its row (`fetch = FetchType.EAGER`); a collection too, in layered | JPA |
 | `customer: Customer @joinField(customerId)` | the same as `@joinBy(customerId)` (2.5) | JPA, MyBatis |
 | `body: string @lob` | a text without a longest length (`SqlTypes.LONG32VARCHAR`) | JPA, MyBatis |
+| `code: string(20) @unique` | the column takes a value once: `@Column(unique = true)` and a unique constraint in the DDL | JPA, MyBatis, MongoDB |
+| `customer: Customer @objectref` | a reference to another aggregate stays an object; without it the field becomes its key, `customerId` (ddd, hexagonal) | every store |
+| `meta: entity @immutable` | the row is never updated (`@Immutable`, Hibernate) | JPA |
 | `meta: entity @DynamicInsert` | an insert names only the columns that have a value (Hibernate) | JPA |
 | `meta: dto @template(Order) @implements(java.lang.Cloneable)` | the DTO's class implements the interface | every store |
 | `meta: dto @template(Order) @includeNull` | a field without a value goes out as `null`; without it, it is left out | every store |

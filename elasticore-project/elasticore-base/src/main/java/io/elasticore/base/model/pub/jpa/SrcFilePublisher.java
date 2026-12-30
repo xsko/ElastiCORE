@@ -713,11 +713,11 @@ public class SrcFilePublisher {
         if (viewValue.contains(",")) {
             // Comma-separated full name mode: @view(create,update,read)
             for (String view : viewValue.split("\\s*,\\s*")) {
-                mapViewName(view.trim().toLowerCase(), viewClasses);
+                mapViewName(view.trim().toLowerCase(java.util.Locale.ROOT), viewClasses);
             }
         } else {
             // Single-character mode: @view(cru)
-            String lower = viewValue.trim().toLowerCase();
+            String lower = viewValue.trim().toLowerCase(java.util.Locale.ROOT);
             for (char ch : lower.toCharArray()) {
                 switch (ch) {
                     case 'c': viewClasses.add("Views.Create.class"); break;

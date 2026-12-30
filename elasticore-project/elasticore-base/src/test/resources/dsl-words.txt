@@ -332,7 +332,7 @@ TO_ONE | Q# {@editable} | layered: layered guards no field: any may be updated
 TO_ONE | Q# {@objectref} | layered: layered holds every relation as an object
 TO_ONE | Q# {@forceupdate}
 TO_ONE | Q# {@encrypt}
-TO_MANY | List<L#> {@OneToMany(mappedBy="head#")} | mongo/layered: a collection lies in the document unless its entity has a service, with the word and without
+TO_MANY | List<L#> {@OneToMany(mappedBy="head#")} | jpa mybatis: the list is read by the field that points back, with the word and without, which is said of one without | mongo/layered: a collection lies in the document unless its entity has a service, with the word and without
 TO_MANY | List<L#> {@mappedby|mapped|mapping(head#)}
 TO_MANY | List<L#> {@ManyToMany}
 TO_MANY | List<L#> @OneToMany(mappedBy="head#") {@cascade} | ddd hexagonal: a root is saved with its members without it | mongo/layered: a row without a service lies in the document that holds it, with the word and without

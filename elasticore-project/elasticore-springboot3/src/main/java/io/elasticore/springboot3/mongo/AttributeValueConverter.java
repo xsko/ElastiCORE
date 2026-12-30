@@ -8,8 +8,6 @@ import org.springframework.data.mongodb.core.convert.MongoValueConverter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Stores a value in MongoDB as JPA stores it in a column: through the
@@ -28,8 +26,13 @@ public class AttributeValueConverter implements MongoValueConverter<Object, Obje
     private static final String[] NESTED = {"EntityConverter", "JpaConverter"};
 
     /** The converter of each type looked at; NONE where it has none. */
-    private static final Map<Class<?>, AttributeConverter<Object, Object>> CONVERTERS =
-            new ConcurrentHashMap<Class<?>, AttributeConverter<Object, Object>>();
+    private static final ClassValue<AttributeConverter<Object, Object>> CONVERTERS =
+            new ClassValue<AttributeConverter<Object, Object>>() {
+                @Override
+                protected AttributeConverter<Object, Object> computeValue(Class<?> type) {
+                    return find(type);
+                }
+            };
 
     private static final AttributeConverter<Object, Object> NONE = new AttributeConverter<Object, Object>() {
         @Override
@@ -86,11 +89,7 @@ public class AttributeValueConverter implements MongoValueConverter<Object, Obje
     }
 
     static AttributeConverter<Object, Object> converterOf(Class<?> type) {
-        AttributeConverter<Object, Object> known = CONVERTERS.get(type);
-        if (known != null) return known;
-        AttributeConverter<Object, Object> found = find(type);
-        CONVERTERS.put(type, found);
-        return found;
+        return CONVERTERS.get(type);
     }
 
     /** The first nested converter the type declares, in the order of NESTED; NONE without one. */

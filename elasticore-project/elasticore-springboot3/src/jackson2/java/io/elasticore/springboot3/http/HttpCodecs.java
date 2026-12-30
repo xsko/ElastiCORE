@@ -1,5 +1,6 @@
 package io.elasticore.springboot3.http;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
@@ -41,9 +42,19 @@ import org.springframework.util.MultiValueMap;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.YearMonth;
+import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -53,20 +64,16 @@ import java.util.Map;
  */
 final class HttpCodecs {
 
-    private static final ObjectMapper JSON = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private static final ObjectMapper JSON = port(new ObjectMapper());
 
-    private static final XmlMapper XML = new XmlMapper();
+    private static final ObjectMapper XML = port(new XmlMapper());
 
     /**
-     * What a form's fields are read from: the JSON mapper with the Java time and JDK 8 modules, which Jackson 3 has
-     * built in, and WRITE_ONLY read as read-write (WriteOnlyAsReadWrite). The JSON mapper itself refuses a date, and
-     * a form has always sent one. A date and a duration are written as text, an object without a property is an empty
-     * form, and a decimal keeps its digits (a tree otherwise reads 1200.00 as 1.2E+3).
+     * What a form's fields are read from: the JSON mapper, with WRITE_ONLY read as read-write (WriteOnlyAsReadWrite).
+     * A java.util.Date and a duration are written as text too, an object without a property is an empty form, and a
+     * decimal keeps its digits (a tree otherwise reads 1200.00 as 1.2E+3).
      */
     private static final ObjectMapper FORM = JSON.copy()
-            .registerModule(new JavaTimeModule())
-            .registerModule(new Jdk8Module())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
             .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
@@ -81,8 +88,6 @@ final class HttpCodecs {
      * as the JSON leaves it out: an address is logged where a body is not, and a password has no place in it.
      */
     private static final ObjectMapper QUERY = JSON.copy()
-            .registerModule(new JavaTimeModule())
-            .registerModule(new Jdk8Module())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .disable(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)
             .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
@@ -92,20 +97,57 @@ final class HttpCodecs {
     private static final ObjectWriter FORM_TEXT = FORM.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN);
 
     /** The codecs of a body in which nothing refers to a row: what each port wrote with before there was any other. */
-    static final HttpCodecs PLAIN = new HttpCodecs(JSON, XML, FORM, PARTS, JSON);
+    static final HttpCodecs PLAIN =
+            new HttpCodecs(JSON, XML, FORM, PARTS, JSON, HttpApiClient.DEFAULT_MAX_IN_MEMORY_SIZE);
 
     private final ObjectMapper json;
     private final ObjectMapper xml;
     private final ObjectMapper form;
     private final ObjectMapper parts;
     private final ObjectMapper part;
+    private final int maxInMemorySize;
 
-    private HttpCodecs(ObjectMapper json, ObjectMapper xml, ObjectMapper form, ObjectMapper parts, ObjectMapper part) {
+    private HttpCodecs(
+            ObjectMapper json,
+            ObjectMapper xml,
+            ObjectMapper form,
+            ObjectMapper parts,
+            ObjectMapper part,
+            int maxInMemorySize) {
         this.json = json;
         this.xml = xml;
         this.form = form;
         this.parts = parts;
         this.part = part;
+        this.maxInMemorySize = maxInMemorySize;
+    }
+
+    /** The same codecs for answers of so many bytes, -1 for any number. */
+    HttpCodecs reading(int bytes) {
+        return bytes == maxInMemorySize ? this : new HttpCodecs(json, xml, form, parts, part, bytes);
+    }
+
+    /**
+     * A mapper that reads and writes what Jackson 3 does as it is: a java.time value, written as text, an Optional,
+     * and a reply that holds more than the DTO. A java.util.Date is the number it always was.
+     */
+    private static ObjectMapper port(ObjectMapper mapper) {
+        mapper.registerModule(new JavaTimeModule())
+                .registerModule(new Jdk8Module())
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        for (Class<?> time : List.of(
+                LocalDate.class,
+                LocalDateTime.class,
+                LocalTime.class,
+                Instant.class,
+                OffsetDateTime.class,
+                OffsetTime.class,
+                ZonedDateTime.class,
+                YearMonth.class,
+                Duration.class)) {
+            mapper.configOverride(time).setFormat(JsonFormat.Value.forShape(JsonFormat.Shape.STRING));
+        }
+        return mapper;
     }
 
     /** The codecs of a port: of a row its body refers to, they write what the port's interface says. */
@@ -113,12 +155,14 @@ final class HttpCodecs {
         if (references.isEmpty()) {
             return PLAIN;
         }
+        ObjectMapper kept = keeping(references, JSON);
         return new HttpCodecs(
-                keeping(references, JSON),
+                kept,
                 keeping(references, XML),
                 keeping(references, FORM),
                 keeping(references, PARTS),
-                keeping(references, JSON).registerModule(new JavaTimeModule()).registerModule(new Jdk8Module()));
+                kept,
+                PLAIN.maxInMemorySize);
     }
 
     private static ObjectMapper keeping(SentReferences references, ObjectMapper mapper) {
@@ -317,6 +361,11 @@ final class HttpCodecs {
         }
     }
 
+    /** A date, an enum or a UUID as a query has it: its JSON text. */
+    static String text(Object value) {
+        return text(QUERY.<JsonNode>valueToTree(value));
+    }
+
     private static String text(JsonNode value) {
         return value.isTextual() ? value.textValue() : content(json(value));
     }
@@ -359,6 +408,7 @@ final class HttpCodecs {
     }
 
     void configure(ClientCodecConfigurer configurer) {
+        configurer.defaultCodecs().maxInMemorySize(maxInMemorySize);
         configurer.defaultCodecs().jackson2JsonDecoder(
                 new Jackson2JsonDecoder(JSON,
                         MediaType.APPLICATION_JSON,
@@ -368,11 +418,9 @@ final class HttpCodecs {
                         new MediaType("text", "plain", StandardCharsets.UTF_8)
                 ));
         configurer.defaultCodecs().jackson2JsonEncoder(new Jackson2JsonEncoder(json, MediaType.APPLICATION_JSON));
-        configurer.customCodecs().register(
-                new Jackson2JsonDecoder(XML,
-                        MediaType.APPLICATION_XML,
-                        MediaType.TEXT_XML
-                ));
+        configurer
+                .customCodecs()
+                .registerWithDefaultConfig(new Jackson2JsonDecoder(XML, MediaType.APPLICATION_XML, MediaType.TEXT_XML));
         configurer.customCodecs().register(new Jackson2JsonEncoder(xml, MediaType.APPLICATION_XML, MediaType.TEXT_XML));
     }
 }

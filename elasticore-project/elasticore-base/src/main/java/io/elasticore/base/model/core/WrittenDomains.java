@@ -128,6 +128,7 @@ public final class WrittenDomains {
             List<String> loaded) {
         List<String> out = new ArrayList<String>();
         copied(out, domain, own, declaredTwice);
+        inherited(out, domain, own, declaredTwice);
         for (Map.Entry<String, List<Use>> e : usesOf(own).entrySet()) {
             String name = e.getKey();
             List<Use> uses = e.getValue();
@@ -215,6 +216,48 @@ public final class WrittenDomains {
                             + theirs.getIdentity().getDomainId() + ", and " + type + " is the one of " + here
                             + " here - rename one of the two, or take the field out (" + f.getName() + ": --)");
                 }
+            }
+        }
+    }
+
+    /**
+     * The fields an entity inherits from a parent of another domain, whose type both domains declare: the parent's
+     * class holds the other's, and the DTO and the mapper of this domain are written with its own.
+     */
+    private static void inherited(List<String> out, String domain, ECoreModel own, Set<String> declaredTwice) {
+        if (own.getEntityModels() == null) return;
+        ModelComponentItems<Entity> items = own.getEntityModels().getItems();
+        for (int i = 0; i < items.size(); i++) {
+            Entity e = items.get(i);
+            Set<String> seen = new TreeSet<String>();
+            String from = domain;
+            String name = e.getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_EXTEND);
+            while (name != null && !name.trim().isEmpty() && seen.add(from + ":" + name.trim())) {
+                DataModelComponent parent = BaseECoreModelContext.namedFrom(from, name.trim());
+                if (!(parent instanceof Entity)) break;
+                from = parent.getIdentity().getDomainId();
+                if (!domain.equals(from)) {
+                    ModelComponentItems<Field> fields = ((Entity) parent).getItems();
+                    for (int j = 0; j < fields.size(); j++) {
+                        Field f = fields.get(j);
+                        String type =
+                                f.getTypeInfo() == null ? null : f.getTypeInfo().getCoreItemType();
+                        if (type == null || !declaredTwice.contains(type)) continue;
+                        String here = BaseECoreModelContext.homeOf(own, type);
+                        DataModelComponent theirs = BaseECoreModelContext.findFrom(from, type);
+                        if (here == null
+                                || theirs == null
+                                || here.equals(theirs.getIdentity().getDomainId())) continue;
+                        out.add("[" + domain + "] " + e.getIdentity().getName() + "." + f.getName()
+                                + ": inherited from " + from + ":"
+                                + parent.getIdentity().getName() + ", whose "
+                                + type + " is the one of "
+                                + theirs.getIdentity().getDomainId() + ", and " + type
+                                + " is the one of " + here + " here: the DTO and the mapper of "
+                                + e.getIdentity().getName() + " do not compile - rename one of the two " + type);
+                    }
+                }
+                name = ((Entity) parent).getMetaInfo().getMetaAnnotationValue(EntityAnnotation.META_EXTEND);
             }
         }
     }
