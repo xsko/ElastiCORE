@@ -284,6 +284,7 @@ public class DbmsServiceProxyFactory {
                 Map<String, Object> paramMap =
                         named ? new HashMap<>() : new io.elasticore.springboot3.bean.NamelessArguments(method);
 
+                paramMap.putAll(fieldsBesidePaging(parameters, args));
                 for (int i = 0; i < parameters.length; i++) {
                     paramMap.put(parameters[i].getName(), args[i]);
                 }
@@ -300,20 +301,16 @@ public class DbmsServiceProxyFactory {
             if (List.class.isAssignableFrom(returnType)) {
                 qeuryReturnType = extractGenericReturnType(method.getGenericReturnType());
                 return executor.inqueryList(externalService, methodName, input,qeuryReturnType );
-            } else if (returnType == Integer.class || returnType == int.class) {
-                String lowerCaseMethodNm = methodName.toLowerCase();
-                if(lowerCaseMethodNm.indexOf("update")>=0
-                        || lowerCaseMethodNm.indexOf("delete")>=0
-                        || lowerCaseMethodNm.indexOf("insert")>=0
-                ) {
-                    List<?> batchInput = resolveBatchInput(input);
-                    if (batchInput != null) {
-                        if (batchInput.isEmpty())
-                            return 0;
-                        return executor.executeBatchUpdate(externalService, methodName, batchInput);
-                    }
-                    return executor.executeUpdate(externalService, methodName, input );
-                }
+            } else if (isWrite(executor, methodName, returnType)) {
+                List<?> batchInput = resolveBatchInput(input);
+                int changed = batchInput == null
+                        ? executor.executeUpdate(externalService, methodName, input)
+                        : batchInput.isEmpty()
+                                ? 0
+                                : executor.executeBatchUpdate(externalService, methodName, batchInput);
+                if (returnType == void.class) return null;
+                if (returnType == Long.class || returnType == long.class) return (long) changed;
+                return changed;
 
             } else if (Page.class.isAssignableFrom(returnType)) {
                 qeuryReturnType = extractGenericReturnType(method.getGenericReturnType());
@@ -323,6 +320,55 @@ public class DbmsServiceProxyFactory {
 
             return executor.inqueryFirst(externalService, methodName, input,returnType );
 
+        }
+
+        /**
+         * The fields of the one object a method takes beside its Pageable or Sort: the SQL names them, as it does where
+         * the object comes alone. Empty for a method that takes values.
+         */
+        private static Map<String, Object> fieldsBesidePaging(Parameter[] parameters, Object[] args) {
+            Object only = null;
+            int others = 0;
+            for (int i = 0; i < parameters.length; i++) {
+                Class<?> type = parameters[i].getType();
+                if (Pageable.class.isAssignableFrom(type)
+                        || org.springframework.data.domain.Sort.class.isAssignableFrom(type)) continue;
+                others++;
+                only = args[i];
+                if (BeanUtils.isSimpleValueType(type)
+                        || type.isArray()
+                        || java.util.Collection.class.isAssignableFrom(type)) return Map.of();
+            }
+            if (others != 1 || only == null || parameters.length == 1) return Map.of();
+            Map<String, Object> fields = new HashMap<>();
+            if (only instanceof Map<?, ?> given) {
+                given.forEach((name, value) -> fields.put(String.valueOf(name), value));
+                return fields;
+            }
+            for (java.beans.PropertyDescriptor property : BeanUtils.getPropertyDescriptors(only.getClass())) {
+                Method getter = property.getReadMethod();
+                if (getter == null || getter.getDeclaringClass() == Object.class) continue;
+                fields.put(property.getName(), org.springframework.util.ReflectionUtils.invokeMethod(getter, only));
+            }
+            return fields;
+        }
+
+        /**
+         * Whether a method that answers how many rows it changed, or nothing, runs its statement as a write. The
+         * statement says so; where it alone does not - a CALL, a RETURNING - a method that answers an int does by its
+         * name, and one that answers nothing always.
+         */
+        private boolean isWrite(DbmsSqlExecutor executor, String methodName, Class<?> returnType)
+                throws java.io.IOException {
+            boolean count = returnType == Integer.class || returnType == int.class;
+            boolean longCount = returnType == Long.class || returnType == long.class;
+            if (!count && !longCount && returnType != void.class) return false;
+            DbmsSqlExecutor.Statement statement = executor.statement(externalService, methodName);
+            if (statement == DbmsSqlExecutor.Statement.WRITE) return true;
+            if (statement == DbmsSqlExecutor.Statement.QUERY || longCount) return false;
+            if (!count) return true;
+            String name = methodName.toLowerCase(java.util.Locale.ROOT);
+            return name.contains("update") || name.contains("delete") || name.contains("insert");
         }
 
         /**

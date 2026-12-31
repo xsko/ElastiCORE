@@ -9,12 +9,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.ClassUtils;
 
 /**
  * An enumeration in the SQL of a database port ({@code port:} with {@code meta: dbms}). No request reaches a port, so its
- * bean is called. The SQL compares and writes a column of codes, and the port has the constants.
+ * bean is called. The SQL compares and writes a column of codes, and the port has the constants. And how a method runs its
+ * SQL: as a write or a query, by what the SQL does.
  */
 class PortEnumTest extends Behavior {
 
@@ -58,6 +61,34 @@ class PortEnumTest extends Behavior {
                 .is(200);
         assertThat(found.at("content"))
                 .anyMatch(row -> name.equals(row.path("name").asText()));
+    }
+
+    @Test
+    @DisplayName("a method writes or reads as its SQL does, whatever its name says")
+    void theStatementDecides() throws Exception {
+        String name = signal("port-verb", "RSE", 1);
+        assertThat(call("countUpdated", name)).isEqualTo(1);
+        assertThat(call("moveTo", name, "FALLING")).isEqualTo(1);
+        assertThat(call("namesIn", "FALLING")).asList().contains(name);
+        call("renameTo", name, "port-verb-2");
+        assertThat(call("countUpdated", name)).isEqualTo(0);
+        assertThat(call("dropNamed", "port-verb-2")).isEqualTo(1L);
+        assertThat(call("countUpdated", "port-verb-2")).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("the fields of a search are bound beside a Pageable too")
+    void aSearchAndItsPage() throws Exception {
+        signal("port-page-1", "FLL", 2);
+        signal("port-page-2", "FLL", 2);
+        Object input = method("pageLike").getParameterTypes()[0]
+                .getDeclaredConstructor()
+                .newInstance();
+        set(input, "Phase", "FALLING");
+        set(input, "Degree", "SHARP");
+        Page<?> page = (Page<?>) method("pageLike").invoke(port(), input, PageRequest.of(0, 1));
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements()).isGreaterThanOrEqualTo(2);
     }
 
     private Object port() throws ClassNotFoundException {

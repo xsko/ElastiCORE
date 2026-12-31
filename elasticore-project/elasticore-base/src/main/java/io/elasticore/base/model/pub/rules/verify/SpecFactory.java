@@ -1862,6 +1862,7 @@ public final class SpecFactory {
         else if (entity != null) fields = entity.getAllFieldListMap().getList();
         if (fields == null) return;
         for (Field f : fields) {
+            spec.field(type, f.getName());
             if (f.getTypeInfo() == null) continue;
             String core = f.getTypeInfo().getCoreItemType();
             boolean enumeration = teachEnumeration(spec, all, core);

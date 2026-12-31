@@ -3522,6 +3522,7 @@ public final class RulesGenRunner {
             io.elasticore.base.model.port.Port port = ports.get(i);
             String name = port.getIdentity().getName();
             io.elasticore.base.model.pub.rules.PortSpec spec = SpecFactory.fromPort(port, model);
+            io.elasticore.base.model.pub.rules.base.PortStatements.check(spec);
             emitPort(spec, target(model.getNamespace("port"), name));
             if (spec.springHttp() && !spec.operations().isEmpty() && !typescript) springPorts.add(spec);
             // A database port of a MyBatis domain runs on MyBatis: a mapper, its XML and the adapter.

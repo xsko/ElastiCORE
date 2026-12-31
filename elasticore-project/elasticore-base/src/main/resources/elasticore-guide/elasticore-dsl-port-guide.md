@@ -661,10 +661,10 @@ port:
 | `List<DTO>` | `inqueryList` | The whole result list |
 | `Page<DTO>` | `inqueryPage` | One page: the method takes a `Pageable`, or an input that has one (3.13) |
 | `DTO` (single object) | `inqueryFirst` | Single-row query |
-| `int` + update/delete/insert method name | `executeUpdate` | Run DML (returns the number of affected rows) |
-| `int` + update/delete/insert method name + `list<DTO>` parameter | `executeBatchUpdate` | Run batch DML (runs once per element, returns the total number of affected rows) |
-| `int` (other method name) | `inqueryFirst` | Query a single number |
-| `long`, `double`, `float` | `inqueryFirst` | One number (the generated types are `Long`, `Double`, `Float`) |
+| `int`, `long`, `void` or left out, the SQL is DML | `executeUpdate` | Run DML (returns the number of affected rows) |
+| `int`, `long`, `void` or left out, the SQL is DML + `list<DTO>` parameter | `executeBatchUpdate` | Run batch DML (runs once per element, returns the total number of affected rows) |
+| `int`, the SQL is a `SELECT` | `inqueryFirst` | Query a single number |
+| `long` (a `SELECT`), `double`, `float` | `inqueryFirst` | One number (the generated types are `Long`, `Double`, `Float`) |
 | `decimal` | `inqueryFirst` | One number, `java.math.BigDecimal` (totals, amounts) |
 | `string` | `inqueryFirst` | Returns a single string |
 | `boolean` | `inqueryFirst` | Returns a boolean |
@@ -677,7 +677,17 @@ by name, the parameter names must be kept in the compiled class (`-parameters`) 
 Without it a call whose SQL asks for a name fails with a message that says so (3.1.0; before that the value was null, and the query found nothing).
 You can also use these words in a list, such as `List<decimal>`, `List<string>` or `List<date>`. An enumeration is bound by its `@db` code, alone, in a list and as a property of the DTO; without `@db` by its place over JPA and its name over MyBatis.
 
-**DML method name rule**: if the method name contains `update`, `delete` or `insert`, it runs with `executeUpdate`.
+**The SQL decides, not the method name** (Since: 3.1.0; before, the name alone did: `addItem` with an `INSERT` was run as a query and
+answered `null`, and `findUpdatedCount` with a `SELECT` was run as a write): a statement that starts with `INSERT`, `UPDATE`, `DELETE`, `MERGE` or
+`REPLACE`, after a `WITH` too, runs with `executeUpdate`, and a `SELECT` as a query. Declare `return: int` (or `long`) for the number of
+rows; without a `return` it is an `int` too, and `return: void` answers nothing.
+
+- Where the statement alone does not say - it answers the rows it changed (`RETURNING`, SQL Server's `OUTPUT`), it is a `CALL`, or a
+  `${name}` puts its first word there - an `int` method runs with `executeUpdate` if its name contains `update`, `delete` or `insert`
+
+**What the SQL asks for is checked when you generate** (Since: 3.1.0): the build warns, with the port and the method, of a `:name`, a `${name}` or
+an `/* if:name */` that is no parameter of the method and no field of its one DTO, of a JDBC `?`, which no value is bound to, and of DML with
+another return type than the ones above. A `map`, or a class that is not in the DSL, is not checked.
 
 ```yaml
 # DML example
@@ -700,7 +710,7 @@ countByStatus:
 
 #### Batch execution with a List input (Multi-row Insert/Update/Delete)
 
-If a parameter of a DML method (a method name containing `insert`/`update`/`delete`, `return: int`)
+If the parameter of a DML method (`return: int` or `long`)
 has the type `list<DTO>`, the framework iterates over the elements of the List internally and
 runs the SQL repeatedly. Each element is the parameter source for one execution,
 and the sum of the affected rows of all executions is returned.
@@ -958,7 +968,8 @@ params:
 The paging information is detected from the input object automatically (in priority order):
 
 1. If the input object is an instance of `Pageable`, it is used directly
-2. If it has a `getPageable()` method, it is called
+2. If it has a `getPageable()` method, it is called. Beside a `Pageable` parameter the fields of the one DTO are bound as they are without
+   it (`findPage(SearchDTO input, Pageable pageable)`, Since: 3.1.0; before, only MyBatis bound them)
 3. Map: a `Pageable` among the parameters (`findPage(String name, Pageable pageable)`, Since: 3.0.261112-rc12), else the
    keys `pageNumber`/`page` + `sizeVal`/`size`
 4. Object: fields with the same names
@@ -1354,7 +1365,7 @@ A method whose name holds `update`, `insert` or `delete` runs as a write. Any ot
 - Combine conditions safely with the `WHERE 1=1` pattern
 - Manage related conditions by grouping them in a block (`/* if:... */` to `/* if-end */`)
 - If the value is NULL, the condition is removed automatically
-- Follow the DML method naming rules (`update`, `delete`, `insert` prefixes)
+- Declare `return: int` for DML: the SQL decides that it is one, whatever the method is called (3.3)
 
 ### HTTP Port - Multipart request pattern
 

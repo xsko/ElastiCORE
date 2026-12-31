@@ -79,6 +79,21 @@ public interface DbmsSqlExecutor {
     <I, O> O inqueryFirst(DbmsService dbmsSvcMeta, String methodName, I input, Class<O> outputType) throws IOException, NoSuchMethodException, IllegalAccessException, InvocationTargetException;
 
     /**
+     * Whether the statement of a method changes rows: TRUE for an INSERT, UPDATE, DELETE, MERGE or REPLACE, FALSE for
+     * a SELECT. {@link Statement#UNKNOWN} where the statement alone does not say, and the method's name decides.
+     */
+    default Statement statement(DbmsService dbmsSvcMeta, String methodName) throws IOException {
+        return Statement.UNKNOWN;
+    }
+
+    /** What a statement does. */
+    enum Statement {
+        WRITE,
+        QUERY,
+        UNKNOWN
+    }
+
+    /**
      * Executes an update, insert, or delete operation.
      * 
      * @param dbmsSvcMeta the DBMS service metadata configuration

@@ -1,0 +1,15 @@
+port:
+  VerbQuery:
+    methods:
+      add:
+        query: INSERT INTO port_verb (id, title) VALUES (:id, :title)
+      addAll:
+        query: INSERT INTO port_verb (id, title) VALUES (:id, :title)
+      drop:
+        query: |
+          -- select nothing
+          DELETE FROM port_verb WHERE id = :id
+      countUpdated:
+        query: SELECT COUNT(*) FROM port_verb WHERE title = :title
+      page:
+        query: SELECT title FROM port_verb WHERE title = :title ORDER BY id
