@@ -184,7 +184,21 @@ public final class FieldAccess {
      * agree, as they always do for Jackson 3.
      */
     static String ofItsAccessor(String field) {
-        if (field.length() < 2 || RulesConfig.springBootMajor() >= 4) return null;
+        return RulesConfig.springBootMajor() >= 4 ? null : byTheAccessor(field);
+    }
+
+    /**
+     * Whether the accessors have to say too what Jackson is told of the field, in a class where Lombok does not copy it
+     * to a setter: a value object, and any class in Kotlin. Jackson 3 puts field and accessor together by the field's own
+     * name, but not where an annotation gives the field another one: the value had two names, plaqueTel and YNamed.
+     */
+    static boolean saidOnTheAccessors(FieldSpec f) {
+        if (RulesConfig.springBootMajor() >= 4 && givenName(f) == null) return false;
+        return byTheAccessor(f.name()) != null;
+    }
+
+    private static String byTheAccessor(String field) {
+        if (field.length() < 2) return null;
         StringBuilder made = new StringBuilder(field);
         made.setCharAt(0, Character.toUpperCase(field.charAt(0)));
         for (int i = 0; i < made.length() && Character.isUpperCase(made.charAt(i)); i++) {
@@ -225,7 +239,7 @@ public final class FieldAccess {
         // Said of the field and of its accessors alike. Lombok copies it to a setter; a Kotlin property is told of
         // each, and
         // a value object has its getter written out (ValueObjectBoundaryRules).
-        boolean accessors = c.syntax() == Syntax.KOTLIN && ofItsAccessor(f.name()) != null;
+        boolean accessors = c.syntax() == Syntax.KOTLIN && saidOnTheAccessors(f);
         if (!shown && !set) {
             c.field(f).ensure(AnnoCode.of(IGNORE));
             if (accessors) onTheAccessors(c, f, IGNORE, "JsonIgnore");

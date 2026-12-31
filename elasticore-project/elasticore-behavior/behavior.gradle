@@ -7,8 +7,9 @@
 def store = project.ext.store as String
 def shared = file('..')
 def kotlin = project.plugins.hasPlugin('org.jetbrains.kotlin.jvm')
-// Spring Boot 3, unless the combination says ext.boot.
-def boot = project.ext.has('boot') ? project.ext.boot as String : '3'
+// Spring Boot 3, unless the combination says ext.boot, or the build -PbehaviorBoot=4: the nightly run has every one on 4.
+def boot = project.ext.has('boot') ? project.ext.boot as String : providers.gradleProperty('behaviorBoot').getOrElse('3')
+elasticore.springBoot = boot
 
 group = 'elasticore-behavior'
 
@@ -118,7 +119,10 @@ if (naming) {
 
 dependencyManagement {
 	imports {
-		if (boot == '4') mavenBom('org.springframework.boot:spring-boot-dependencies:4.2.1')
+		if (boot == '4') mavenBom('org.springframework.boot:spring-boot-dependencies:4.2.1') {
+			// Testcontainers 2 calls its modules otherwise; the tests are the same on both.
+			bomProperty 'testcontainers.version', '1.21.3'
+		}
 		else mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
 			// The patch releases the other samples take, with the reasons (elasticore-template-ddd-mybatis).
 			bomProperty 'tomcat.version', '10.1.59'
@@ -145,7 +149,7 @@ dependencies {
 	if (store == 'jpa') {
 		implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	} else if (store == 'mybatis') {
-		implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5'
+		implementation 'org.mybatis.spring.boot:mybatis-spring-boot-starter:' + (boot == '4' ? '4.1.0' : '3.0.5')
 		implementation 'org.springframework.data:spring-data-commons'
 	} else {
 		implementation 'org.springframework.boot:spring-boot-starter-data-mongodb'
@@ -164,7 +168,7 @@ dependencies {
 	if (kotlin) {
 		implementation 'org.jetbrains.kotlin:kotlin-stdlib'
 		implementation 'org.jetbrains.kotlin:kotlin-reflect'
-		implementation 'com.fasterxml.jackson.module:jackson-module-kotlin'
+		implementation "${boot == '4' ? 'tools.jackson' : 'com.fasterxml.jackson'}.module:jackson-module-kotlin"
 	} else {
 		implementation 'org.projectlombok:lombok:1.18.36'
 		annotationProcessor 'org.projectlombok:lombok:1.18.36'
@@ -175,6 +179,7 @@ dependencies {
 		testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
 		// The tests read the answers with Jackson 2.
 		testImplementation 'com.fasterxml.jackson.core:jackson-databind'
+		testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-xml'
 	}
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

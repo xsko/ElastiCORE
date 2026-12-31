@@ -120,7 +120,7 @@ class OneJsonAnnotationTest {
                     json(p, "BuyerDTO", "URL"));
             assertEquals(told(two ? "JsonProperty(\"urlof\")" : "", accessors), json(p, "BuyerDTO", "URLOf"));
             assertEquals(told("JsonIgnore", accessors), json(p, "BuyerDTO", "aB"));
-            assertEquals(told("JsonProperty(\"named\")", accessors), json(p, "BuyerDTO", "cD"));
+            assertEquals(told("JsonProperty(\"named\")", "kotlin".equals(language)), json(p, "BuyerDTO", "cD"));
             assertEquals("", json(p, "BuyerDTO", "x") + json(p, "BuyerDTO", "xy"));
         }
     }
@@ -139,13 +139,14 @@ class OneJsonAnnotationTest {
                 + "  Buyer:\n    meta: entity @root @editable @expose(20)\n    fields:\n"
                 + "      buyerId: long @id @sequence\n      place: Place @embedded\n"
                 + "  Place:\n    meta: entity @embeddable @dto @extend(Frame)\n    fields:\n"
-                + "      xC: string(9) @writeonly\n      yC: string(9) @jsonignore\n      plain: string(9) @writeonly\n";
+                + "      xC: string(9) @writeonly\n      yC: string(9) @jsonignore\n      plain: string(9) @writeonly\n"
+                + "      wC: string(9) @json(named)\n      other: string(9) @json(given)\n";
         try (GeneratedProject p = GeneratedProject.of("hexagonal", language, "jpa", boot, "", model)) {
             assertEquals(0, p.code, p.log);
             String place = p.file("Place");
             String access = "access=JsonProperty.Access.WRITE_ONLY)";
             assertFalse(place.contains("get:get:") || place.contains("get:set:"), place);
-            assertFalse(place.contains("String getPlain()"), place);
+            assertFalse(place.contains("String getPlain()") || place.contains("String getOther()"), place);
             if ("kotlin".equals(language)) {
                 assertTrue(place.contains("@get:JsonProperty(value=\"xc\", " + access), place);
                 assertTrue(place.contains("@get:JsonIgnore"), place);
@@ -160,6 +161,11 @@ class OneJsonAnnotationTest {
                     place);
             assertEquals(two, place.matches("(?s).*@JsonIgnore\\s+public String getYC\\(\\) \\{.*"), place);
             assertTrue(place.contains("public String getZC()"), place);
+            // A name of its own: Jackson 3 does not put the getter with the field either.
+            assertTrue(
+                    place.matches(
+                            "(?s).*@JsonProperty\\(\"named\"\\)\\s+public String getWC\\(\\) \\{\\s+return wC;.*"),
+                    place);
         }
     }
 

@@ -46,6 +46,8 @@ jpa-java-layered-boot4/     the same on Spring Boot 4: the whole model compiled,
 ./gradlew :elasticore-project:elasticore-behavior:mybatis-java-layered:test --tests '*MembersTest*'
 ```
 
+`-PbehaviorBoot=4` runs any of them on Spring Boot 4; the nightly CI run does so with all.
+
 MongoDB runs against the server `ELASTICORE_IT_MONGODB_URI` names (`mongodb://localhost:27017`), or on a container on CI;
 without either its tests are skipped. Everything under a combination's `src/` is generated and not committed.
 

@@ -176,6 +176,17 @@ public final class MongoDocs {
         return !f.isList() && "BigDecimal".equals(RuleText.simpleName(f.typeName()));
     }
 
+    /**
+     * The FieldType a value is kept as where its class does not say one, or null: a decimal is a Decimal128. A BigInteger
+     * is a text, as Spring Data 4 (Spring Boot 3) kept it unasked; Spring Data 5 has no default for it and refuses to
+     * store it.
+     */
+    static String fieldType(FieldSpec f) {
+        if (decimal(f)) return "DECIMAL128";
+        boolean big = "BigInteger".equals(RuleText.simpleName(f.typeName()));
+        return big && !f.isList() && RulesConfig.springBootMajor() >= 4 ? "STRING" : null;
+    }
+
     /** Whether a key is drawn from the sequences collection: @sequence and its kin, on a number. */
     public static boolean sequenced(FieldSpec pk) {
         return MyBatisSql.generatedKey(pk);

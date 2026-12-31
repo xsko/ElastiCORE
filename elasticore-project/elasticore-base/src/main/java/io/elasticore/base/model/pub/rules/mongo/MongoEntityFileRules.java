@@ -111,13 +111,11 @@ public class MongoEntityFileRules implements CodeRules {
             if (MyBatisSql.createdBy(f)) c.field(f).ensure(AnnoCode.of(DATA + "CreatedBy"));
             if (MyBatisSql.lastModifiedBy(f)) c.field(f).ensure(AnnoCode.of(DATA + "LastModifiedBy"));
             String named = f == pk ? null : MongoDocs.explicitName(f);
-            boolean decimal = MongoDocs.decimal(f);
-            if (named != null || decimal) {
+            String keptAs = MongoDocs.fieldType(f);
+            if (named != null || keptAs != null) {
                 AnnoCode field = AnnoCode.of(MAPPING + "Field");
                 if (named != null) field.val("value", named);
-                if (decimal) {
-                    field.valRaw("targetType", "%s.DECIMAL128", MAPPING + "FieldType");
-                }
+                if (keptAs != null) field.valRaw("targetType", "%s.%s", MAPPING + "FieldType", keptAs);
                 c.field(f).ensure(field);
             }
             if (f.unique() && f != pk && !document && !e.isMappedSuperclass() && !e.hasMeta("embeddable")) {

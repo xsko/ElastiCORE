@@ -130,14 +130,14 @@ public class ValueObjectBoundaryRules implements CodeRules {
 
     /**
      * A value has no setter to which Lombok would copy what Jackson is told of a field, so where Jackson calls the getter's
-     * property otherwise than the field ({@link FieldAccess#ofItsAccessor}) the getter says it itself.
+     * property otherwise than the field ({@link FieldAccess#saidOnTheAccessors}) the getter says it itself.
      */
     @Rule(value = "value-object-accessors", target = "entity", order = 95, phase = Rule.Phase.TAIL)
     void accessors(EntitySpec e) {
         SourceCode c = ctx(e);
         if (!e.hasMeta("embeddable") || c.compatible() || c.syntax() == Syntax.KOTLIN) return;
         for (FieldSpec f : e.ownFields()) {
-            if (FieldAccess.ofItsAccessor(f.name()) == null) continue;
+            if (!FieldAccess.saidOnTheAccessors(f)) continue;
             c.varLine("fieldList", "");
             for (String rule : rulesOf(e, f)) if (FieldAccess.isJacksons(rule)) c.varLine("fieldList", "%s", rule);
             c.varLine(

@@ -78,3 +78,5 @@ elasticore-project/*/src/main/resources/blueprint/elasticore-*.md
 # The behaviour tests: each combination is generated from the shared model (elasticore-behavior/README.md).
 elasticore-project/elasticore-behavior/*/src/
 elasticore-project/elasticore-behavior/*/.elasticore/
+# What Kotlin 2 keeps while it compiles.
+.kotlin/
