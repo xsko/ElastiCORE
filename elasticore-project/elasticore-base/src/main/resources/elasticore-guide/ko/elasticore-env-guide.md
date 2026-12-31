@@ -715,6 +715,47 @@ ElastiCORE가 만들지 않은 코드는 Spring Boot 4 마이그레이션 가이
 | `No qualifying bean of type 'com.fasterxml.jackson.databind.ObjectMapper'` | `tools.jackson.databind.ObjectMapper` (Boot 4는 Jackson 3 매퍼를 등록) |
 | `JsonNode.asText()` 경고 | Jackson 3: `asString()` |
 
+## 3-2. 애플리케이션이 쓰지 않는 라이브러리 (3.1)
+
+3.1.0-rc7 부터 Gradle 플러그인은 `elasticore-base` 와 `elasticore-springboot3` / `-springboot4` 가 가져오는 것 중
+애플리케이션이 쓰지 않는 라이브러리를 뺍니다. 따로 적을 것은 없습니다.
+
+| 라이브러리 | 쓰는 곳 | 빠지는 때 |
+|---|---|---|
+| Guava, JavaParser, java-diff-utils | 생성기 (자기 클래스패스에서 따로 실행) | 항상 |
+| `spring-boot-starter-webflux`, `io.netty`, `jackson-dataformat-xml` | HTTP 포트 (`meta: http`) | 블루프린트에 `meta: dbms` 포트만 있거나 포트가 없을 때 |
+| JEXL, Jackson YAML, Reflections | DBMS 포트 | 빠지지 않음 |
+
+- **남기려면** `dependencies` 에 직접 적으세요. ElastiCORE 가 가져오는 것만 뺍니다.
+- **모두 남는 경우**: `output = 'v2'` 인 빌드. HTTP 포트용 라이브러리는 빌드에 `spring-boot-starter-web` 도 `-webmvc` 도
+  없을 때도 남습니다. WebFlux 가 그 애플리케이션의 서버일 수 있기 때문입니다.
+- **직접 작성한 `@ExternalService` 인터페이스**는 블루프린트에 없습니다. 라이브러리가 없으면 애플리케이션이 기동할 때
+  멈추고, 추가할 것을 알려 줍니다.
+- **플러그인을 적용하지 않은 모듈**은 전처럼 모두 받습니다.
+
+Maven 빌드는 제외할 것을 직접 적습니다. HTTP 포트가 없을 때:
+
+```xml
+<dependency>
+    <groupId>io.elasticore.springboot4</groupId>
+    <artifactId>elasticore-springboot4</artifactId>
+    <version>${elasticore.version}</version>
+    <exclusions>
+        <exclusion><groupId>com.google.guava</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>com.github.javaparser</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>io.github.java-diff-utils</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webflux</artifactId></exclusion>
+        <exclusion><groupId>io.netty</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>*</groupId><artifactId>jackson-dataformat-xml</artifactId></exclusion>
+    </exclusions>
+</dependency>
+```
+
+`elasticore-base` 에도 같은 제외를 적습니다. HTTP 포트가 있으면 두 곳 모두 마지막 셋은 적지 않습니다.
+
+`elasticore-base` 에는 어노테이션 프로세서가 들어 있습니다. 실행 중에 Java 를 컴파일하는 애플리케이션(`javax.tools`)은 그
+컴파일러에 `-proc:none` 을 넘겨야 이 프로세서가 거기서 돌지 않습니다.
+
 ---
 
 ## 4. 어노테이션 설정

@@ -715,6 +715,47 @@ For code that ElastiCORE did not generate, follow the Spring Boot 4 migration gu
 | `No qualifying bean of type 'com.fasterxml.jackson.databind.ObjectMapper'` | `tools.jackson.databind.ObjectMapper` (Boot 4 registers a Jackson 3 mapper) |
 | `JsonNode.asText()` warning | Jackson 3: `asString()` |
 
+## 3-2. Libraries the application does not use (3.1)
+
+From 3.1.0-rc7 the Gradle plugin leaves the libraries an application does not use out of what `elasticore-base` and
+`elasticore-springboot3` / `-springboot4` bring. You write nothing.
+
+| Library | Used by | Left out |
+|---|---|---|
+| Guava, JavaParser, java-diff-utils | the generator, which runs on a class path of its own | always |
+| `spring-boot-starter-webflux`, `io.netty`, `jackson-dataformat-xml` | HTTP ports (`meta: http`) | when the blueprint has `meta: dbms` ports only, or no port |
+| JEXL, Jackson YAML, Reflections | DBMS ports | never |
+
+- **To keep one**, declare it in `dependencies` yourself: only what ElastiCORE brings is left out.
+- **They all stay** in a build with `output = 'v2'`. Those of the HTTP ports stay too where the build declares neither
+  `spring-boot-starter-web` nor `-webmvc`, as WebFlux may be what serves that application.
+- **An `@ExternalService` interface you wrote by hand** is not in the blueprint. If the libraries are missing, the application
+  stops at the start and names what to add.
+- **A module without the plugin** gets everything, as before.
+
+A Maven build writes the exclusions itself. Without an HTTP port:
+
+```xml
+<dependency>
+    <groupId>io.elasticore.springboot4</groupId>
+    <artifactId>elasticore-springboot4</artifactId>
+    <version>${elasticore.version}</version>
+    <exclusions>
+        <exclusion><groupId>com.google.guava</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>com.github.javaparser</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>io.github.java-diff-utils</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webflux</artifactId></exclusion>
+        <exclusion><groupId>io.netty</groupId><artifactId>*</artifactId></exclusion>
+        <exclusion><groupId>*</groupId><artifactId>jackson-dataformat-xml</artifactId></exclusion>
+    </exclusions>
+</dependency>
+```
+
+Write the same exclusions on `elasticore-base`. With an HTTP port, leave the last three out of both.
+
+`elasticore-base` holds an annotation processor. An application that compiles Java while it runs (`javax.tools`) passes
+`-proc:none` to that compiler, so that the processor does not run there.
+
 ---
 
 ## 4. Annotation settings

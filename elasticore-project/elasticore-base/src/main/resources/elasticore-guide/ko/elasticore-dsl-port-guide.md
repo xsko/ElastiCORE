@@ -1188,7 +1188,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
 }
 ```
-런타임 프록시의 HTTP 클라이언트(WebClient)는 런타임 라이브러리가 실행할 때 함께 가져옵니다. 코드에서 그 타입을 쓰려면
+런타임 프록시의 HTTP 클라이언트(WebClient)는 블루프린트에 HTTP 포트가 있을 때 런타임 라이브러리가 함께 가져옵니다
+(`elasticore-env-guide.md` 3-2). 코드에서 그 타입을 쓰려면
 (예: `WebClientException` 을 잡으려면) `spring-boot-starter-webflux` 를 직접 적으세요.
 
 ### Application 클래스

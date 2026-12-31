@@ -430,6 +430,18 @@ characters`)는 속성 이름 대신 응답 언어의 필드 라벨을 말합니
 그 buyer 의 구성원의 부모이기도 할 때)는 `@objectref` 처럼 객체로 남습니다. 직접 쓴 DTO 가 키를 이름으로 적은 관계(`buyerBuyerId: long
 @ref(buyer.buyerId)`)도 객체로 남고, 그 줄은 그대로 동작합니다. `buyerId` 로 바꾸려면 그 줄을 지우십시오.
 
+### 애플리케이션이 쓰지 않는 라이브러리 (Libraries the application does not use)
+
+3.1.0-rc7 부터 Gradle 플러그인은 Guava, JavaParser, java-diff-utils 를 애플리케이션의 런타임 클래스패스에 넣지 않습니다.
+블루프린트에 HTTP 포트가 없으면 WebFlux, Netty, `jackson-dataformat-xml` 도 넣지 않습니다
+(`elasticore-env-guide.md` 3-2). 생성되는 코드는 같습니다.
+
+- **직접 쓴 코드나 다른 라이브러리가 이 중 하나를 쓰는데** 빌드에 적혀 있지 않으면 적으세요. 없으면 쓰는 곳에서
+  `NoClassDefFoundError` 가 납니다.
+- **API 를 XML 로 읽는 클라이언트가 있으면**: Spring MVC 는 `jackson-dataformat-xml` 이 우연히 있어서 XML 로 답했습니다.
+  유지하려면 직접 적으세요. 없으면 `Accept: application/xml` 은 406 을 답합니다.
+- **직접 만든 생성 태스크**(`JavaExec`)가 애플리케이션의 `runtimeClasspath` 로 돌면: 플러그인의 `elcore3` 를 쓰세요.
+
 ### 이전 3.0 에서 올릴 때 (From a 3.0 before 3.0.261220)
 
 이 장은 3.1 을 마지막 3.0 과 비교합니다. 3.0.261207 이나 그 이전에서 올리면 다음도 바뀝니다:

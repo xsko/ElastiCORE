@@ -430,6 +430,18 @@ deprecated and goes after 3.1; call `setBuyerId(buyer.getBuyerId())`. After `set
 member of the buyer too) stays an object, as with `@objectref`; so does one whose key a DTO of yours names (`buyerBuyerId: long
 @ref(buyer.buyerId)`), and that line goes on working. Take the line out to have `buyerId`.
 
+### Libraries the application does not use
+
+From 3.1.0-rc7 the Gradle plugin no longer puts Guava, JavaParser and java-diff-utils on the application's runtime class path,
+and without an HTTP port in the blueprint neither WebFlux, Netty and `jackson-dataformat-xml`
+(`elasticore-env-guide.md` 3-2). The generated code is the same.
+
+- **Your code, or a library of yours, uses one of them** and the build does not declare it: declare it. Without it the
+  application answers `NoClassDefFoundError` where it is used.
+- **A client reads your API as XML**: Spring MVC answered XML because `jackson-dataformat-xml` happened to be there. Declare it
+  to keep that; without it `Accept: application/xml` answers 406.
+- **A generation task of your own** (`JavaExec`) that runs on the application's `runtimeClasspath`: use the plugin's `elcore3`.
+
 ### From a 3.0 before 3.0.261220
 
 This chapter compares 3.1 with the last 3.0. Coming from 3.0.261207 or earlier, these change as well:
