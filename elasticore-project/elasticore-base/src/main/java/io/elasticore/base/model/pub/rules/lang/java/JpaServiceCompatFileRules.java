@@ -159,8 +159,8 @@ public class JpaServiceCompatFileRules implements CodeRules {
 
     /**
      * The relations fetched with the root: those of the fields whose type
-     * is an entity of the domain, when table.autoJoin is on or the field is
-     * marked @fetchjoin. 2.x asks the entity's own fields, the v3 service
+     * is an entity, of the domain or of another, when table.autoJoin is on
+     * or the field is marked @fetchjoin. 2.x asks the entity's own fields, the v3 service
      * those it takes over from a class it extends too.
      */
     static List<FieldSpec> fetchedRelations(EntitySpec e, List<FieldSpec> fields) {
@@ -169,13 +169,24 @@ public class JpaServiceCompatFileRules implements CodeRules {
         for (FieldSpec f : fields) {
             Field raw = f.raw();
             String itemType = raw != null ? raw.getTypeInfo().getCoreItemType() : f.coreItemType();
-            if (itemType == null || !e.isKnownEntity(itemType)) continue;
+            if (itemType == null || !isEntity(e, itemType)) continue;
             boolean fetchJoin = raw != null
                     ? raw.hasAnnotation(EntityAnnotation.FETCH_JOIN)
                     : f.hasDsl("fetchjoin");
             if (autoJoin || fetchJoin) fetched.add(f);
         }
         return fetched;
+    }
+
+    /** An entity of any loaded domain: 2.x looks the type up in all of them. */
+    private static boolean isEntity(EntitySpec e, String type) {
+        if (e.isKnownEntity(type)) return true;
+        io.elasticore.base.ECoreModelContext all = io.elasticore.base.model.core.BaseECoreModelContext.getContext();
+        return all != null
+                && all.findModelComponent(
+                                type.substring(type.lastIndexOf(':') + 1).trim(),
+                                io.elasticore.base.model.entity.Entity.class)
+                        != null;
     }
 
     static boolean autoJoin(EntitySpec e) {

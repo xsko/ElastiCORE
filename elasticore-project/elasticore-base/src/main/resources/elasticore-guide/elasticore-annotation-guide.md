@@ -844,7 +844,7 @@ Any other pair - `code: string(20) @dtype(Integer)`, `total: long @dtype(Integer
 
 #### @fetchjoin
 > **Works in:** JPA · **Not in:** MyBatis (mode: mybatis) - every to-one relation is joined one level anyway (not generated)
-JOIN FETCH to avoid N+1. Applied in the Service's `withJoinFetches()` - used by the page search (`findBySearch`). Automatically excluded from the count query. The rows are asked for with `DISTINCT`, unless the entity or what it fetches has a `text`, `longtext`, `html`, `clob`, `blob` or `json` field, which not every database compares: write a condition of your own on the rows of a list with `exists` then, not with a join (since 3.1.0-rc6).
+JOIN FETCH to avoid N+1, also for an entity of another domain (since 3.1.0-rc7). Applied in the Service's `withJoinFetches()` - used by the page search (`findBySearch`). Automatically excluded from the count query. The rows are asked for with `DISTINCT`, unless the entity or what it fetches has a `text`, `longtext`, `html`, `clob`, `blob` or `json` field, which not every database compares: write a condition of your own on the rows of a list with `exists` then, not with a join (since 3.1.0-rc6).
 Both 2.x code and the v3 bundles (from 3.0.261029-rc4).
 ```yaml
 postMan: PostMan @fetchjoin
@@ -1614,6 +1614,10 @@ dto:
   CarProfileInfoDTO:
     meta: dto @template(CarProfileDTO,CarInfoDTO)  # multiple templates
 ```
+
+A DTO declared under the name of the one an entity makes (`OrderDTO` of `Order @expose`, `AddressDTO` of `Address @embeddable @dto`,
+`OrderSrchDTO`) replaces it. Without `@template` or `@searchable` it has only the fields it declares, and is still the DTO of that
+entity: the mapper maps the fields both have, and the service creates, reads and searches with it (since 3.1.0-rc7).
 
 With `@template`, the `string(n)` length of the entity is applied to the DTO as `@Size(max=n)` automatically.
 

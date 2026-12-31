@@ -140,6 +140,43 @@ public class FetchJoinTest {
         assertTrue(generated(before, "PosterCoreService.java").contains("query.distinct(true)"));
     }
 
+    /** Issue 623: the marked relation was left out without a word when its entity is in another domain. */
+    @Test
+    public void aRelationToAnotherDomainIsFetched() throws Exception {
+        String shipment = "entity:\n  Shipment:\n    meta: entity @expose\n    fields:\n"
+                + "      shipmentId: long @id @sequence\n      holder: Holder @ManyToOne @fetchjoin\n"
+                + "      other: Holder @ManyToOne\n      poster: Leaflet @ManyToOne%s\n";
+        String holder = "entity:\n  Holder:\n    meta: entity @expose\n    fields:\n"
+                + "      holderId: long @id @sequence\n  Leaflet:\n    meta: entity @expose\n    fields:\n"
+                + "      leafletId: long @id @sequence\n      story: text\n";
+        String[][] modes = {
+            {"layered", "java", ""}, {"hexagonal", "java", ""}, {"ddd", "kotlin", ""}, {"layered", "java", "2.x"}
+        };
+        for (String[] m : modes) {
+            for (boolean text : new boolean[] {false, true}) {
+                String model = String.format(shipment, text ? " @fetchjoin" : "");
+                try (GeneratedProject first = m[2].isEmpty()
+                        ? GeneratedProject.of(m[0], m[1], "jpa", "3", "", model)
+                        : GeneratedProject.twoX("jpa", "", model)) {
+                    GeneratedProject p = m[2].isEmpty()
+                            ? first.beside("common", holder).again()
+                            : first.beside("common", holder).again("elasticore.rules.v3=", "elasticore.rules.v2=true");
+                    String service = p.file("ShipmentCoreService");
+                    assertTrue(fetches(service, "holder"), service);
+                    assertFalse(fetches(service, "other"), service);
+                    assertEquals(text, fetches(service, "poster"), service);
+                    if (m[2].isEmpty()) assertEquals(!text, service.contains("distinct(true)"), service);
+                }
+            }
+        }
+    }
+
+    private static boolean fetches(String service, String relation) {
+        return java.util.regex.Pattern.compile("root\\.fetch(<[^(]*>)?\\(\"" + relation + "\"")
+                .matcher(service)
+                .find();
+    }
+
     @Test
     public void theRunNoLongerWarns() throws Exception {
         // A build before this release warned that the v3 service did not fetch; it does now.

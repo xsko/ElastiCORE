@@ -515,7 +515,7 @@ META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@label(Words)} | all: a d
 META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@implements(java.lang.Cloneable)}
 META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@jsoninclude(NON_EMPTY)}
 META_SEARCH | dto @searchable(entity=P#, pageSize=20) {@jsonview(auto)}
-META_SEARCH | dto {@searchable(entity=P#)}
+META_SEARCH | dto {@searchable(entity=P#)} | all: under the name of the search DTO an @expose entity makes it is that one, said or not
 PROTO_DTO | dto {@proto|protobug|grpc}
 
 # ---- an enumeration ------------------------------------------------------------------------------------------------

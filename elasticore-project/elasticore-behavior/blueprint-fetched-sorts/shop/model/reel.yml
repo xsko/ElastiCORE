@@ -34,7 +34,20 @@ entity:
       reel:   Reel @ManyToOne
       text:   string(20)
 
+  Loom:
+    meta: entity @root @editable @expose(20) -- a search fetches a row of another domain
+    fields:
+      loomId:  long @id @sequence
+      name:    string(20)
+      capital: Capital @ManyToOne @fetchjoin
+
 dto:
+  LoomDTO:
+    meta: dto @template(Loom)
+    fields:
+      capitalNo:   long @ref(capital.capitalId)
+      capitalName: string @ref(capital.name)
+
   ReelDTO:
     meta: dto @template(Reel)
     fields:

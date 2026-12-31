@@ -275,12 +275,18 @@ public abstract class AbstractDataModel<T extends AbstractReplaceableModel<T>> e
         }
     }
 
+    /** Whether the model has the fields of the entity its @template or @searchable names beside its own. */
+    protected boolean takesFieldsOfItsEntity() {
+        return true;
+    }
+
     private String getReferenceModelNames() {
         MetaInfo meta = this.getMetaInfo();
 
-        String templateNames = io.elasticore.base.model.dto.TemplateList.namesOf(meta);
+        boolean taken = takesFieldsOfItsEntity();
+        String templateNames = taken ? io.elasticore.base.model.dto.TemplateList.namesOf(meta) : null;
         String extendNames = meta.getMetaAnnotationValue(DataTransferAnnotation.META_EXTEND);
-        String searchNames = meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCHABLE_NAME);
+        String searchNames = taken ? meta.getMetaAnnotationValue(DataTransferAnnotation.META_SEARCHABLE_NAME) : null;
         String srchResultNames = meta.getMetaAnnotationValue( DataTransferAnnotation.META_SEARCH_RESULT_NAME);
 
         String rollupNames = meta.getMetaAnnotationValue(EntityAnnotation.META_ROLL_UP_TARGET);

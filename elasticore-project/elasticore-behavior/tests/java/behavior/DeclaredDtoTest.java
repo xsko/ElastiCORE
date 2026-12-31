@@ -53,6 +53,25 @@ class DeclaredDtoTest extends Behavior {
     }
 
     @Test
+    @DisplayName("a DTO, a search and the DTO of a value, written out without saying of what, are the entity's")
+    void withoutAWord() {
+        String name = "lantern" + System.nanoTime();
+        long id = post(VISITOR, "/shop/lantern", of("name", name, "wick", of("stuff", "hemp", "width", 3)))
+                .is(200)
+                .id("lanternId");
+        Answer read = get(VISITOR, "/shop/lantern/" + id).is(200);
+        assertThat(read.at("name").asText()).isEqualTo(name);
+        assertThat(read.at("wick").path("stuff").asText()).isEqualTo("hemp");
+        assertThat(read.at("wick").path("width").asInt()).isEqualTo(3);
+        assertThat(read.body().has("note")).as("a field the DTO does not declare").isFalse();
+
+        put(VISITOR, "/shop/lantern", of("lanternId", id, "name", name + "b")).is(200);
+        assertThat(get(VISITOR, "/shop/lantern/" + id).is(200).at("wick").path("stuff").asText()).isEqualTo("hemp");
+        assertThat(post(VISITOR, "/shop/lantern/search", of("name", name)).is(200).at("content")).hasSize(1);
+        assertThat(post(VISITOR, "/shop/lantern/search", of("name", name + "c")).is(200).at("content")).isEmpty();
+    }
+
+    @Test
     @DisplayName("a key the request gives is the new row's; the row held keeps the one it has")
     void aGivenKey() {
         oneRowIsWritten();

@@ -307,9 +307,11 @@ public final class WordPlaces {
         }
         for (Map.Entry<?, ?> e : entries(s.content.get(ConstantParam.KEYNAME_DTO))) {
             Map<?, ?> body = body(e.getValue());
-            String meta = String.valueOf(body.get(ConstantParam.PROPERTY_META));
+            String meta =
+                    String.valueOf(body.get(ConstantParam.PROPERTY_META)) + tieOf(s.domain, name(e), body, models);
             boolean search = argumentsOf(meta, "searchable") != null;
             List<Line> lines = search ? lines(body, "S", "Q") : lines(body, "D", "T");
+            for (Line line : lines) if (!line.under.isEmpty()) line.under = meta;
             say(s, out, ConstantParam.KEYNAME_DTO, name(e), lines, meta, models);
         }
         for (Map.Entry<?, ?> e : entries(s.content.get(ConstantParam.KEYNAME_ENUMERATION))) {
@@ -342,6 +344,18 @@ public final class WordPlaces {
             say(s, out, ConstantParam.KEYNAME_REPOSITORY, name(e), lines, null, models);
         }
         return out;
+    }
+
+    /** What a DTO that replaces the one an entity makes is of, where it does not say so (DataTransfer.replaces). */
+    private static String tieOf(String domain, String dto, Map<?, ?> body, Map<String, Map<?, ?>> models) {
+        String meta = String.valueOf(body.get(ConstantParam.PROPERTY_META));
+        if (has(meta, "template", "searchable", "searchresult") || !dto.endsWith("DTO")) return "";
+        boolean search = dto.endsWith("SrchDTO");
+        String entity = domain + ":" + dto.substring(0, dto.length() - (search ? 7 : 3));
+        if (!ENTITIES.contains(entity) && !VALUES.contains(entity) && !EXTENDED.contains(entity)) return "";
+        if (!has(metaOf(entity, models), "expose", "service", "dto")) return "";
+        String name = entity.substring(domain.length() + 1);
+        return search ? " @searchable(entity=" + name + ")" : " @template(" + name + ")";
     }
 
     /** The meta line and the fields of a declaration. */
