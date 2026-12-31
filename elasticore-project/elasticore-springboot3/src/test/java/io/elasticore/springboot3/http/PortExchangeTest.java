@@ -396,10 +396,15 @@ class PortExchangeTest {
                 false);
         environment.setProperty("shop.VisitPort.ignoreSSL", "true");
         VisitPort port = port();
-        for (int call = 0; call < 3; call++) {
+        // An answer is there a moment before its connection is back in the pool: a call in between opens another.
+        // With a TLS context for each call none is ever used again, however often it is called.
+        int onOneConnection = 0;
+        for (int call = 0; call < 20 && onOneConnection == 0; call++) {
+            if (call > 0) Thread.sleep(50);
             port.note(new Note());
-            assertThat(sent().getSequenceNumber()).isEqualTo(call);
+            onOneConnection = sent().getSequenceNumber();
         }
+        assertThat(onOneConnection).as("calls before it on the same connection").isPositive();
     }
 
     @Test

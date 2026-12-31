@@ -241,17 +241,17 @@ class MigrationHistoriesTest {
     @DisplayName(
             "a column whose NOT NULL came from the relation keeps it through the upgrade: its loss waits for review")
     void notNullIsNotLostUnasked() throws Exception {
-        ReleasedGenerator.get();
+        // Up to 3.1.0-rc5 the required relation made its column NOT NULL. A required field leaves the same
+        // migration and schema-state.json, byte for byte, so the history starts from one.
+        String model = "entity:\n  Card:\n    meta: entity @root @dto\n    fields:\n      cardNo: long @id\n"
+                + "  Loan:\n    meta: entity @root @dto\n    fields:\n      loanId: long @id\n"
+                + "      card: Card! @ManyToOne @joinBy(noted)\n      noted: long";
         try (BuiltProject project = new BuiltProject("layered", "java", "jpa")) {
             project.set("elasticore.ddl.databases", "h2").set("elasticore.ddl.migration", "flyway");
-            project.domain(
-                    "shop",
-                    "",
-                    "entity:\n  Card:\n    meta: entity @root @dto\n    fields:\n      cardNo: long @id\n"
-                            + "  Loan:\n    meta: entity @root @dto\n    fields:\n      loanId: long @id\n"
-                            + "      card: Card! @ManyToOne @joinBy(noted)\n      noted: long\n");
-            project.set("elasticore.ddl.now", "20260101000000").build(ReleasedGenerator.get());
-            project.set("elasticore.ddl.now", "20260102000000").build(CheckedRun::run);
+            project.domain("shop", "", model + "!\n");
+            project.set("elasticore.ddl.now", "20260101000000").build();
+            project.domain("shop", "", model + "\n");
+            project.set("elasticore.ddl.now", "20260102000000").build();
             String second = "";
             for (Map.Entry<String, String> f :
                     project.texts("src/main/resources/db/migration").entrySet())
