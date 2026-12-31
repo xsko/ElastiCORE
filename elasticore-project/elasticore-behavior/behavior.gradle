@@ -77,6 +77,8 @@ if (elasticore.architecture.get() != 'layered') {
 if (store == 'jpa') models << file("$shared/blueprint-shared-query")
 def sources = [:]
 def types = [:]
+// The one name two domains have on purpose: a port, which runs beside another of its name (SharedPortNameTest).
+def shares = ['RollDb']
 models.each { model ->
 	fileTree(model).each { f ->
 		def target = file("src/main/resources/blueprint/${model.toPath().relativize(f.toPath())}")
@@ -86,6 +88,7 @@ models.each { model ->
 		def text = f.getText('UTF-8').replace('@mode@', store)
 		// Two that declare one type: the tests of the one would run on the other. An entity and its repository: are one file.
 		text.eachMatch(/(?m)^  ([A-Z]\w*):[ \t]*\r?$/) { found ->
+			if (found[1] in shares) return
 			def before = types.put(found[1], f)
 			if (before != null && before != f) throw new GradleException("${found[1]} is declared in $before and in $f: rename one")
 		}

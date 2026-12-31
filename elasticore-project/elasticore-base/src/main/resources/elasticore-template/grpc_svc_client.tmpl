@@ -18,7 +18,7 @@ import ${importList};
  * The client handles gRPC stub initialization and delegates method calls
  * defined in the corresponding port specification.
  */
-@Component
+@Component${beanName}
 public class ${gRpcServiceName}Client {
 
     private final ${gRpcServiceName}Grpc.${gRpcServiceName}BlockingStub blockingStub;

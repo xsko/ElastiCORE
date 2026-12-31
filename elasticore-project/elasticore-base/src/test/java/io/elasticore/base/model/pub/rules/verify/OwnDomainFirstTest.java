@@ -820,6 +820,7 @@ public class OwnDomainFirstTest {
         Map<String, Integer> gathering = new TreeMap<String, Integer>();
         gathering.put("LayeredWords.java", 1); // the entities that extend one
         gathering.put("PortRequests.java", 1); // the ports that send a DTO
+        gathering.put("SharedPortNames.java", 1); // the domains that have a port of one name
         gathering.put(
                 "SpecFactory.java",
                 3); // the rows other domains cascade to, the enumerations examples are made of, the entities below one

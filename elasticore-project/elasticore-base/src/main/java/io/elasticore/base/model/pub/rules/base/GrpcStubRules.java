@@ -33,8 +33,9 @@ public class GrpcStubRules implements CodeRules {
         Syntax syntax = c.syntax();
 
         c.var("packageName", p.javaPackage())
-         .var("gRpcServiceName", p.getName())
-         .var("importList", String.format("%s.*", p.javaPackage()));
+                .var("beanName", beanName(c, p, "server", "Provider"))
+                .var("gRpcServiceName", p.getName())
+                .var("importList", String.format("%s.*", p.javaPackage()));
 
         for (ProtoServiceSpec.Rpc rpc : p.rpcs()) {
             describe(c, rpc);
@@ -75,6 +76,12 @@ public class GrpcStubRules implements CodeRules {
         }
     }
 
+    /** The full name where two domains have a service of this name; the 2.x-compatible output has none, as 2.x. */
+    private static String beanName(SourceCode c, ProtoServiceSpec p, String side, String suffix) {
+        boolean shared = !c.compatible() && SharedPortNames.ofGrpc(p.getName(), side);
+        return SharedPortNames.annotationValue(p.javaPackage(), p.getName(), suffix, shared);
+    }
+
     /**
      * The calling stub, which ElastiCORE keeps managed. Its methods take and
      * return what 2.x's did (issue 485): the dto: class of a plain DTO,
@@ -96,6 +103,7 @@ public class GrpcStubRules implements CodeRules {
         String prefix = String.format("grpc.%s", p.clientName());
 
         c.var("packageName", p.javaPackage())
+                .var("beanName", beanName(c, p, "client", "Client"))
                 .var("gRpcServiceName", p.getName())
                 // Written as the Spring placeholder the generated @Value reads, not
                 // as a template variable of this generator.

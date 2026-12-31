@@ -359,9 +359,7 @@ public class ProtoSrcPublisher extends SrcFilePublisher {
 
         CodeTemplate.Parameters params = CodeTemplate.newParameters();
 
-        params
-                .set("packageName", packageName)
-                .set("gRpcServiceName", svcName);
+        params.set("packageName", packageName).set("beanName", "").set("gRpcServiceName", svcName);
 
         CodeTemplate.Paragraph msgP = CodeTemplate.newParagraph();
         makeGrpcMethodForProvider(portService, msgP);
@@ -386,11 +384,11 @@ public class ProtoSrcPublisher extends SrcFilePublisher {
 
         String configPropertyName = "grpc."+providerName;
 
-        params
-                .set("packageName", packageName)
+        params.set("packageName", packageName)
+                .set("beanName", "")
                 .set("gRpcServiceName", svcName)
-                .set("gRpcServiceIp", "${"+configPropertyName+".ip:localhost}")
-                .set("gRpcServicePort", "${"+configPropertyName+".port:9090}");
+                .set("gRpcServiceIp", "${" + configPropertyName + ".ip:localhost}")
+                .set("gRpcServicePort", "${" + configPropertyName + ".port:9090}");
 
         CodeTemplate.Paragraph msgP = CodeTemplate.newParagraph();
         makeGrpcMethodForClient(portService, msgP);

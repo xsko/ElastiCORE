@@ -1224,7 +1224,8 @@ public class Application {
 - **Two ports with the same simple name** (`shop.NotificationPort`, `billing.NotificationPort`) are both registered under their full names, and a warning
   is logged. Inject by type, or use the full name, as in `@Qualifier("com.example.shop.NotificationPort")`. (If `@EnableElastiCore` is on a class that is
   only in the package of one of those ports, that registrar registers that port first under the short name - this does not matter if you inject
-  by type)
+  by type). Over MyBatis (`mode: mybatis`) the bean is the generated adapter, under its own full name (`<package>.NotificationPortAdapter`), and
+  the server and client of two gRPC ports of one name have their full names too (Since: 3.1.0; before, neither application started)
 - **If there is more than one `EntityManagerFactory`**, make one of them `@Primary`. Otherwise the executor of the DBMS ports
   (`DbTransactionGateway`) is not created - you can also register a `DbmsSqlExecutor` bean yourself
 - **To turn it off:** `elasticore.autoconfigure.enabled=false` (then register with `@EnableElastiCore`). To turn off only the banner:

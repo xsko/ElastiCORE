@@ -139,6 +139,7 @@ class OwnFieldsTest {
         may("verify/SortablePaths.java", 1, MODEL);
         may("../ossie/OssieSemanticModelExporter.java", 2, MODEL);
         may("base/PortRequests.java", 1, "the methods of a port");
+        may("base/SharedPortNames.java", 1, "the methods of a port");
         may("base/ServiceAccessRules.java", 1, "the fields of a key");
         may("verify/SpecFactory.java", 35, MODEL + "; the DTOs', enumerations' and ports' own lists");
     }

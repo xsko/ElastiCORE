@@ -1224,7 +1224,8 @@ public class Application {
 - **단순 이름이 같은 포트 둘**(`shop.NotificationPort`, `billing.NotificationPort`)은 둘 다 전체 이름으로 등록하고 경고를
   남깁니다. 타입으로 주입하거나 `@Qualifier("com.example.shop.NotificationPort")` 처럼 전체 이름을 쓰세요. (`@EnableElastiCore` 가
   그중 한 포트의 패키지에만 있는 클래스에 붙어 있으면, 그 등록기가 먼저 그 포트를 짧은 이름으로 등록합니다 - 타입으로 주입하면
-  상관없습니다)
+  상관없습니다). MyBatis(`mode: mybatis`)에서는 생성된 어댑터가 빈이고 이름은 어댑터의 전체 이름입니다(`<package>.NotificationPortAdapter`).
+  이름이 같은 gRPC 포트 둘의 서버와 클라이언트도 전체 이름으로 등록합니다 (Since: 3.1.0; 전에는 둘 다 애플리케이션이 시작되지 않았습니다)
 - **`EntityManagerFactory` 가 둘 이상이면** 하나를 `@Primary` 로 하세요. 그렇지 않으면 DBMS 포트의 실행기
   (`DbTransactionGateway`)를 만들지 않습니다 - 직접 `DbmsSqlExecutor` 빈을 등록해도 됩니다
 - **끄기:** `elasticore.autoconfigure.enabled=false` (이때는 `@EnableElastiCore` 로 등록합니다). 배너만 끄기:
