@@ -4,6 +4,13 @@
 // by id exactly as it will for a project that gets it from a Maven repository.
 pluginManagement {
     includeBuild('elasticore-project/elasticore-gradle-plugin')
+    // The behaviour applications on Spring Boot 4 (-PbehaviorBoot=4) take the Kotlin of its BOM: an older compiler does
+    // not read those libraries.
+    if (providers.gradleProperty('behaviorBoot').getOrElse('3') == '4') {
+        resolutionStrategy.eachPlugin { asked ->
+            if (asked.requested.id.id.startsWith('org.jetbrains.kotlin.')) asked.useVersion('2.4.21')
+        }
+    }
 }
 
 // elasticore-base is compiled and tested on a JDK 8 toolchain, the libraries

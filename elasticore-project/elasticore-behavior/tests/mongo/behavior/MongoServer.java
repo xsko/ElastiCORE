@@ -12,7 +12,9 @@ class MongoServer implements ApplicationContextInitializer<ConfigurableApplicati
 
     @Override
     public void initialize(ConfigurableApplicationContext context) {
-        TestPropertyValues.of("spring.data.mongodb.uri=" + uri("behavior_" + Long.toString(System.nanoTime(), 36)))
+        String uri = uri("behavior_" + Long.toString(System.nanoTime(), 36));
+        // Spring Boot 3's name of it, and Spring Boot 4's.
+        TestPropertyValues.of("spring.data.mongodb.uri=" + uri, "spring.mongodb.uri=" + uri)
                 .applyTo(context);
     }
 
