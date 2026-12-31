@@ -1188,7 +1188,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
 }
 ```
-The HTTP client (WebClient) of the runtime proxy is pulled in by the runtime library when it runs. To use that type in your code
+The HTTP client (WebClient) of the runtime proxy is pulled in by the runtime library when the blueprint has an HTTP port
+(`elasticore-env-guide.md` 3-2). To use that type in your code
 (for example to catch `WebClientException`), add `spring-boot-starter-webflux` yourself.
 
 ### Application class

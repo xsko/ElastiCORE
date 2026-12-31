@@ -191,6 +191,8 @@ public class ElastiCorePlugin implements Plugin<Project> {
                 watchBlueprints(task, evaluated, blueprints);
             });
             reloadTrigger(evaluated);
+            // A build that keeps 2.x's code keeps its class path too.
+            if (!keepsTwoX(extension)) UnusedLibraries.leaveOut(evaluated, blueprints);
             elcoreDdl.configure(task -> ruleEngineArguments(task, evaluated, extension));
             elcoreMigrationCheck.configure(task -> {
                 ruleEngineArguments(task, evaluated, extension);

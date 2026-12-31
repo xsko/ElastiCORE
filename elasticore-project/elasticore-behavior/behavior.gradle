@@ -138,6 +138,8 @@ dependencies {
 	implementation "org.springframework.boot:spring-boot-starter-${boot == '4' ? 'webmvc' : 'web'}"
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-graphql'
+	// These applications answer in XML too (FormatsTest), and say so: it comes with ElastiCORE only for an HTTP port.
+	implementation "${boot == '4' ? 'tools.jackson' : 'com.fasterxml.jackson'}.dataformat:jackson-dataformat-xml"
 	implementation "org.springdoc:springdoc-openapi-starter-webmvc-ui:${boot == '4' ? '3.0.3' : '2.8.17'}"
 
 	if (store == 'jpa') {

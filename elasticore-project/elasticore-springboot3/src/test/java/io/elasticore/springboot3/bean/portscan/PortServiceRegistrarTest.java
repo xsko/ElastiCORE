@@ -3,15 +3,19 @@ package io.elasticore.springboot3.bean.portscan;
 import io.elasticore.runtime.port.ExternalService;
 import io.elasticore.springboot3.bean.PortServiceRegistrar;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeansException;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.web.reactive.function.client.WebClient;
 
 import java.lang.reflect.Proxy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -111,6 +115,26 @@ public class PortServiceRegistrarTest {
         try (AnnotationConfigApplicationContext context = start(AppWithItsOwnBean.class)) {
             assertEquals(1, context.getBeanNamesForType(CourierPort.class).length);
             assertSame(AppWithItsOwnBean.HAND, context.getBean(CourierPort.class));
+        }
+    }
+
+    /** The build left WebFlux out: the start says what to add, unless the application answers the port itself. */
+    @Test
+    public void withoutWebFluxTheStartSaysWhatToAdd() {
+        Thread thread = Thread.currentThread();
+        ClassLoader before = thread.getContextClassLoader();
+        thread.setContextClassLoader(new FilteredClassLoader(WebClient.class));
+        try {
+            BeansException refused = assertThrows(BeansException.class, () -> start(App.class));
+            String said = String.valueOf(refused.getMostSpecificCause().getMessage());
+            assertTrue(said.contains(CourierPort.class.getName()), said);
+            assertTrue(said.contains("spring-boot-starter-webflux"), said);
+            assertTrue(said.contains("jackson-dataformat-xml"), said);
+            try (AnnotationConfigApplicationContext context = start(AppWithItsOwnBean.class)) {
+                assertSame(AppWithItsOwnBean.HAND, context.getBean(CourierPort.class));
+            }
+        } finally {
+            thread.setContextClassLoader(before);
         }
     }
 

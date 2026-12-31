@@ -92,6 +92,19 @@ public class PortServiceRegistrar implements ImportBeanDefinitionRegistrar, Envi
         return beanFactory;
     }
 
+    private static final String WEB_CLIENT = "org.springframework.web.reactive.function.client.WebClient";
+
+    /** The Gradle plugin leaves the libraries of the HTTP ports out where the model declares none: one written by hand. */
+    static void requireWebClient(Class<?> httpPort, ClassLoader loader) {
+        if (ClassUtils.isPresent(WEB_CLIENT, loader)) return;
+        throw new IllegalStateException(
+                httpPort.getName()
+                        + " is an HTTP port, and the application has no WebClient to call it with. The ElastiCORE Gradle plugin"
+                        + " leaves the libraries of the HTTP ports out where the blueprint declares none. Add"
+                        + " org.springframework.boot:spring-boot-starter-webflux and jackson-dataformat-xml"
+                        + " (com.fasterxml.jackson.dataformat, on Spring Boot 4 tools.jackson.dataformat) to the dependencies.");
+    }
+
     /** The port interfaces found in some packages: HTTP ({@code @ExternalService}) and DBMS ({@code @DbmsService}). */
     public static final class Ports {
         final Set<Class<?>> http;
@@ -232,6 +245,7 @@ public class PortServiceRegistrar implements ImportBeanDefinitionRegistrar, Envi
             register(registry, serviceClass, ports, new Supplier<Object>() {
                 @Override
                 public Object get() {
+                    requireWebClient(serviceClass, ClassUtils.getDefaultClassLoader());
                     ExternalService externalService = serviceClass.getAnnotation(ExternalService.class);
                     return HttpServiceProxyFactory.createService(serviceClass, externalService, factory, env);
                 }

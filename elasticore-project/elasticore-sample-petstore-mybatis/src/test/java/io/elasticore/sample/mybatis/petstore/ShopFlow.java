@@ -132,6 +132,9 @@ abstract class ShopFlow {
         mvc.perform(get("/api/petstore/item/1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.unitCost").value(10.00));
+        // No HTTP port, so no XML library that nobody asked for (env guide 3-2).
+        mvc.perform(get("/api/petstore/item/1").accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isNotAcceptable());
     }
 
     /**
