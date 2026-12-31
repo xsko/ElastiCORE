@@ -58,3 +58,32 @@ port:
           degree: Degree
         return: int
         query: UPDATE signals SET phase = :phase, degree = :degree WHERE name = :name
+      # Named for no write, and for one: what the SQL does decides.
+      moveTo:
+        params:
+          name: string
+          phase: Phase
+        return: int
+        query: UPDATE signals SET phase = :phase WHERE name = :name
+      dropNamed:
+        params:
+          name: string
+        return: long
+        query: DELETE FROM signals WHERE name = :name
+      renameTo:
+        params:
+          name: string
+          other: string
+        query: UPDATE signals SET name = :other WHERE name = :name
+      countUpdated:
+        params:
+          name: string
+        return: int
+        query: SELECT COUNT(*) FROM signals WHERE name = :name
+      # A search and the page of it.
+      pageLike:
+        params:
+          input: SignalSrchDTO
+          pageable: Pageable
+        return: Page<string>
+        query: SELECT name FROM signals WHERE phase = :phase AND degree = :degree ORDER BY name

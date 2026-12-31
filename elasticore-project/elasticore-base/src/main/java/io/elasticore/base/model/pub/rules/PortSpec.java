@@ -220,6 +220,21 @@ public final class PortSpec {
         return owner == null ? null : properties.get(simple(owner) + "." + name);
     }
 
+    /** The names of the fields of the model's types a method takes, by the type. */
+    private final Map<String, java.util.Set<String>> fields =
+            new java.util.LinkedHashMap<String, java.util.Set<String>>();
+
+    public PortSpec field(String owner, String name) {
+        fields.computeIfAbsent(simple(owner), k -> new java.util.LinkedHashSet<String>())
+                .add(name);
+        return this;
+    }
+
+    /** The names of the fields of a type of the model a method takes; null for another type. */
+    public java.util.Set<String> fields(String owner) {
+        return owner == null ? null : fields.get(simple(owner));
+    }
+
     private static String simple(String typeName) {
         String t = typeName.trim();
         return t.substring(t.lastIndexOf('.') + 1);

@@ -661,10 +661,10 @@ port:
 | `List<DTO>` | `inqueryList` | 전체 결과 목록 |
 | `Page<DTO>` | `inqueryPage` | 한 페이지. 메서드가 `Pageable` 을 받거나, 입력 객체가 가지고 있어야 합니다 (3.13) |
 | `DTO` (단일 객체) | `inqueryFirst` | 단건 조회 |
-| `int` + update/delete/insert 메서드명 | `executeUpdate` | DML 실행 (영향 행 수 반환) |
-| `int` + update/delete/insert 메서드명 + `list<DTO>` 파라미터 | `executeBatchUpdate` | 배치 DML 실행 (요소별 반복 실행, 총 영향 행 수 반환) |
-| `int` (기타 메서드명) | `inqueryFirst` | 단일 숫자 조회 |
-| `long`, `double`, `float` | `inqueryFirst` | 숫자 하나 (생성되는 타입은 `Long`·`Double`·`Float`) |
+| `int`·`long`·`void` 또는 생략, SQL 이 DML | `executeUpdate` | DML 실행 (영향 행 수 반환) |
+| `int`·`long`·`void` 또는 생략, SQL 이 DML + `list<DTO>` 파라미터 | `executeBatchUpdate` | 배치 DML 실행 (요소별 반복 실행, 총 영향 행 수 반환) |
+| `int`, SQL 이 `SELECT` | `inqueryFirst` | 단일 숫자 조회 |
+| `long` (`SELECT`), `double`, `float` | `inqueryFirst` | 숫자 하나 (생성되는 타입은 `Long`·`Double`·`Float`) |
 | `decimal` | `inqueryFirst` | 숫자 하나, `java.math.BigDecimal` (합계·금액) |
 | `string` | `inqueryFirst` | 단일 문자열 반환 |
 | `boolean` | `inqueryFirst` | 불린 반환 |
@@ -677,7 +677,17 @@ port:
 `List<decimal>`, `List<string>`, `List<date>` 처럼 목록에도 이 타입들을 쓸 수 있습니다. enum 은 하나일 때, 목록일 때, DTO 의 속성일 때 모두 `@db` 코드로 묶입니다. `@db` 가 없으면 JPA 는 순번, MyBatis 는 상수 이름으로 묶입니다.
 옵션 없이 컴파일한 클래스에서 SQL 이 이름을 찾으면 그 사실을 알리는 메시지와 함께 호출이 실패합니다(3.1.0. 그 전에는 값이 null 로 묶여 조회 결과가 비었습니다).
 
-**DML 메서드명 규칙**: 메서드명에 `update`, `delete`, `insert`가 포함되면 `executeUpdate`로 실행됩니다.
+**메서드 이름이 아니라 SQL 로 정합니다** (Since: 3.1.0. 그 전에는 이름만 보았습니다. `INSERT` 를 쓴 `addItem` 이 조회로 실행되어 `null` 을 답했고,
+`SELECT` 를 쓴 `findUpdatedCount` 가 쓰기로 실행되었습니다): `INSERT`·`UPDATE`·`DELETE`·`MERGE`·`REPLACE` 로 시작하는 문장은(`WITH` 뒤에 오는 것도)
+`executeUpdate` 로, `SELECT` 는 조회로 실행됩니다. 바뀐 행 수를 받으려면 `return: int`(또는 `long`)로 선언합니다. `return` 을 생략해도 `int` 이고, `return: void` 는 아무것도 답하지
+않습니다.
+
+- 문장만으로 정할 수 없을 때 - 바뀐 행을 답하는 문장(`RETURNING`, SQL Server 의 `OUTPUT`), `CALL`, `${name}` 이 첫 단어를 넣는 문장 - 는 `int`
+  메서드의 이름에 `update`, `delete`, `insert` 가 있으면 `executeUpdate` 로 실행됩니다
+
+**SQL 이 찾는 이름은 생성할 때 검사합니다** (Since: 3.1.0): 메서드의 파라미터도, 하나뿐인 DTO 의 필드도 아닌 `:name`·`${name}`·`/* if:name */`,
+값이 연결되지 않는 JDBC `?`, 위와 다른 반환 타입을 쓴 DML 을 포트와 메서드 이름과 함께 경고합니다. `map` 이나 DSL 에 없는 클래스는 검사하지
+않습니다.
 
 ```yaml
 # DML 예시
@@ -700,7 +710,7 @@ countByStatus:
 
 #### List 입력 배치 실행 (Multi-row Insert/Update/Delete)
 
-DML 메서드(`insert`/`update`/`delete` 포함 메서드명, `return: int`)의 파라미터가
+DML 메서드(`return: int` 또는 `long`)의 파라미터가
 `list<DTO>` 타입이면, 프레임워크가 내부적으로 List의 각 요소를 순회하며
 SQL을 반복 실행합니다. 각 요소가 한 번의 실행에 대한 파라미터 소스가 되며,
 모든 실행의 영향 행 수 합계가 반환됩니다.
@@ -958,7 +968,8 @@ params:
 입력 객체에서 페이징 정보를 자동 감지합니다 (우선순위순):
 
 1. 입력 객체가 `Pageable` 인스턴스인 경우 직접 사용
-2. `getPageable()` 메서드가 있으면 호출
+2. `getPageable()` 메서드가 있으면 호출. `Pageable` 파라미터와 함께 받은 DTO 하나의 필드는 `Pageable` 이 없을 때와 같이 바인딩
+   (`findPage(SearchDTO input, Pageable pageable)`, Since: 3.1.0. 그 전에는 MyBatis 만 바인딩)
 3. Map: 파라미터 중의 `Pageable`(`findPage(String name, Pageable pageable)`, Since: 3.0.261112-rc12), 없으면
    `pageNumber`/`page` + `sizeVal`/`size` 키
 4. 객체: 동일 이름의 필드
@@ -1354,7 +1365,7 @@ query: |
 - `WHERE 1=1` 패턴으로 조건 조합 안전하게 처리
 - 관련 조건은 블록(`/* if:... */` ~ `/* if-end */`)으로 묶어서 관리
 - NULL 값이면 해당 조건 자동 제거
-- DML 메서드명 규칙 준수 (`update`, `delete`, `insert` 접두사)
+- DML 은 `return: int` 로 선언: 메서드 이름과 상관없이 SQL 로 정합니다 (3.3)
 
 ### HTTP Port - Multipart 요청 패턴
 

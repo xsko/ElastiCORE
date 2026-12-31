@@ -5,6 +5,7 @@ import io.elasticore.base.model.pub.rules.ModelCheck;
 import io.elasticore.base.model.pub.rules.PortSpec;
 import io.elasticore.base.model.pub.rules.Rule;
 import io.elasticore.base.model.pub.rules.SourceCode;
+import io.elasticore.base.model.pub.rules.base.PortStatements;
 import io.elasticore.base.model.pub.rules.base.RepositoryBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
 
@@ -89,11 +90,13 @@ public class MyBatisPortRules implements CodeRules {
         o.returnType = nullable(op.returnType());
         String arg = RepositoryBaseRules.typeArgument(o.returnType);
         o.item = arg != null ? arg : o.returnType;
-        String lower = op.name().toLowerCase(Locale.ROOT);
-        boolean writes = lower.contains("update") || lower.contains("delete") || lower.contains("insert");
+        // The statement says whether it writes; the name does where the statement alone does not.
+        boolean writes = PortStatements.writes(op.sql(), op.name());
         // A method that answers nothing runs its statement for what it does.
         if ("void".equals(o.returnType)) o.kind = Kind.WRITE;
-        else if (("Integer".equals(o.returnType) || "int".equals(op.returnType())) && writes) o.kind = Kind.WRITE;
+        else if ("Integer".equals(o.returnType) && writes) o.kind = Kind.WRITE;
+        else if ("Long".equals(o.returnType) && Boolean.TRUE.equals(PortStatements.writes(op.sql())))
+            o.kind = Kind.WRITE;
         else if (o.returnType.startsWith("Page<")) o.kind = Kind.PAGE;
         else if (o.returnType.startsWith("List<") || o.returnType.startsWith("java.util.List<")) o.kind = Kind.LIST;
         else if (singleValue(o.returnType)) o.kind = Kind.VALUE;
@@ -148,6 +151,11 @@ public class MyBatisPortRules implements CodeRules {
         return java.util.Arrays.asList("Long", "Integer", "Short", "Byte", "Double", "Float", "Boolean", "String",
                 "Character", "BigDecimal", "BigInteger", "LocalDate", "LocalDateTime", "LocalTime", "Instant",
                 "OffsetDateTime", "ZonedDateTime", "Date").contains(t);
+    }
+
+    /** The type the port's interface says: a primitive where the DSL says no return and the SQL answers a number. */
+    private static String declared(PortSpec.Operation op) {
+        return op.returnType() == null ? "void" : op.returnType().trim();
     }
 
     private static String nullable(String type) {
@@ -584,15 +592,24 @@ public class MyBatisPortRules implements CodeRules {
                 if (args.length() > 0) args.append(", ");
                 args.append(param[1]);
             }
-            body.append('\n').append(I).append("@Override\n")
-                .append(I).append("public ").append(o.returnType).append(' ').append(op.name()).append('(').append(sig)
-                .append(") {\n");
+            body.append('\n')
+                    .append(I)
+                    .append("@Override\n")
+                    .append(I)
+                    .append("public ")
+                    .append(declared(op))
+                    .append(' ')
+                    .append(op.name())
+                    .append('(')
+                    .append(sig)
+                    .append(") {\n");
             String call = args.toString();
             String input = input(o);
             // The adapter's own names start with "port": a parameter may be named anything else.
             switch (o.kind) {
                 case WRITE: {
                     boolean answers = !"void".equals(o.returnType);
+                    String count = "Long".equals(o.returnType) ? "(long) " : "";
                     if (o.batch) {
                         String list = o.op.params().get(0)[1];
                         body.append(I)
@@ -600,7 +617,7 @@ public class MyBatisPortRules implements CodeRules {
                                 .append("if (")
                                 .append(list)
                                 .append(" == null) return")
-                                .append(answers ? " 0" : "")
+                                .append(answers ? " " + count + "0" : "")
                                 .append(";\n")
                                 .append(I)
                                 .append(I)
@@ -614,10 +631,21 @@ public class MyBatisPortRules implements CodeRules {
                                 .append(") if (portRow != null) portTotal += mapper.")
                                 .append(op.name())
                                 .append("(portRow);\n");
-                        if (answers) body.append(I).append(I).append("return portTotal;\n");
+                        if (answers)
+                            body.append(I)
+                                    .append(I)
+                                    .append("return ")
+                                    .append(count)
+                                    .append("portTotal;\n");
                     } else {
-                        body.append(I).append(I).append(answers ? "return " : "").append("mapper.").append(op.name()).append('(')
-                            .append(call).append(");\n");
+                        body.append(I)
+                                .append(I)
+                                .append(answers ? "return " + count : "")
+                                .append("mapper.")
+                                .append(op.name())
+                                .append('(')
+                                .append(call)
+                                .append(");\n");
                     }
                     break;
                 }
@@ -817,6 +845,7 @@ public class MyBatisPortRules implements CodeRules {
             // The adapter's own names start with "port": a parameter may be named anything else.
             switch (o.kind) {
                 case WRITE: {
+                    String count = "Long".equals(o.returnType) ? ".toLong()" : "";
                     if (o.batch) {
                         body.append(i2)
                                 .append("var portTotal = 0\n")
@@ -826,7 +855,11 @@ public class MyBatisPortRules implements CodeRules {
                                 .append(") portTotal += mapper.")
                                 .append(op.name())
                                 .append("(portRow)\n");
-                        if (answers) body.append(i2).append("return portTotal\n");
+                        if (answers)
+                            body.append(i2)
+                                    .append("return portTotal")
+                                    .append(count)
+                                    .append('\n');
                     } else {
                         body.append(i2)
                                 .append(answers ? "return " : "")
@@ -834,7 +867,9 @@ public class MyBatisPortRules implements CodeRules {
                                 .append(op.name())
                                 .append('(')
                                 .append(call)
-                                .append(")\n");
+                                .append(')')
+                                .append(answers ? count : "")
+                                .append('\n');
                     }
                     break;
                 }

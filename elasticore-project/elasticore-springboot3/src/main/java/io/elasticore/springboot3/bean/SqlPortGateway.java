@@ -202,6 +202,29 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         return content.isEmpty() ? null : content.get(0);
     }
 
+    /** The word a statement starts with, or the one its WITH leads to. */
+    private static final Pattern VERB =
+            Pattern.compile("(?:with\\b.*?\\b)?(select|insert|update|delete|merge|replace)\\b", Pattern.DOTALL);
+
+    /** A write that answers rows: PostgreSQL's and MariaDB's RETURNING, SQL Server's OUTPUT. */
+    private static final Pattern ANSWERS_ROWS =
+            Pattern.compile("\\breturning\\b|\\boutput\\s+(?:inserted|deleted|\\$action)\\b");
+
+    @Override
+    public Statement statement(DbmsService dbmsSvcMeta, String methodName) throws IOException {
+        SqlQueryInfo entry = findSqlQueryInfo(dbmsSvcMeta, methodName);
+        return entry == null || entry.getSql() == null ? Statement.UNKNOWN : statementOf(entry.getSql());
+    }
+
+    /** What the SQL does, as the generator reads it (PortStatements.writes). */
+    static Statement statementOf(String sql) {
+        String top = topLevel(sql).trim();
+        Matcher first = VERB.matcher(top);
+        if (!first.lookingAt()) return Statement.UNKNOWN;
+        if ("select".equals(first.group(1))) return Statement.QUERY;
+        return ANSWERS_ROWS.matcher(top).find() ? Statement.UNKNOWN : Statement.WRITE;
+    }
+
     /**
      * Executes an update, insert, or delete operation.
      *
