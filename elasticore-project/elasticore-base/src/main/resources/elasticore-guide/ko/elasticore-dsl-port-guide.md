@@ -968,7 +968,8 @@ params:
 입력 객체에서 페이징 정보를 자동 감지합니다 (우선순위순):
 
 1. 입력 객체가 `Pageable` 인스턴스인 경우 직접 사용
-2. `getPageable()` 메서드가 있으면 호출
+2. `getPageable()` 메서드가 있으면 호출. `Pageable` 파라미터와 함께 받은 DTO 하나의 필드는 `Pageable` 이 없을 때와 같이 바인딩
+   (`findPage(SearchDTO input, Pageable pageable)`, Since: 3.1.0. 그 전에는 MyBatis 만 바인딩)
 3. Map: 파라미터 중의 `Pageable`(`findPage(String name, Pageable pageable)`, Since: 3.0.261112-rc12), 없으면
    `pageNumber`/`page` + `sizeVal`/`size` 키
 4. 객체: 동일 이름의 필드
