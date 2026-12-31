@@ -78,6 +78,7 @@ class OwnFieldsTest {
         may("ddd/DddMapperRules.java", 5, DTO);
         may("mybatis/MyBatisMapperMemberRules.java", 4, DTO);
         may("lang/java/DtoCleanFileRules.java", 2, DTO);
+        may("lang/java/DtoCleanFileRules.java", 1, CLASS_FILE + ": what Lombok's constructor of all takes");
         may("lang/java/DtoFileRules.java", 1, DTO);
         may("lang/java/SearchDtoCleanFileRules.java", 1, DTO);
         may("lang/kotlin/KotlinDtoFileRules.java", 2, DTO);
