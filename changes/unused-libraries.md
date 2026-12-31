@@ -14,7 +14,7 @@
   dependencies to add.
 - For existing projects: an application that relied on one of these libraries arriving through ElastiCORE declares it
   (migration guide, "Libraries the application does not use"). The generated code is the same.
-- Checked: `UnusedLibrariesTest` (Gradle plugin, with the configuration cache), `RequiredWebClientTest`; the pet stores (Spring
+- Checked: `UnusedLibrariesTest` (Gradle plugin, with the configuration cache), `PortServiceRegistrarTest`; the pet stores (Spring
   Boot 4) and the MyBatis samples (Spring Boot 3) run their tests without these libraries, and the MyBatis pet store
   answers 406 to `Accept: application/xml`; the behaviour applications declare the XML library and go on answering in XML.
 - Files: `UnusedLibraries`, `ElastiCorePlugin`, `PortServiceRegistrar`
