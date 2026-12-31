@@ -19,6 +19,18 @@ class FetchedSortsTest extends Behavior {
 
     private static final String REEL = "/shop/reel";
 
+    @Test
+    @DisplayName("a row of another domain is fetched with the one that refers to it")
+    void aRowOfAnotherDomain() {
+        relationsAreFetched();
+        long capital = post(VISITOR, "/account/capital", of("name", "Paris")).is(200).id("capitalId");
+        long loom = post(VISITOR, "/shop/loom", of("name", "l", "capitalNo", capital)).is(200).id("loomId");
+        JsonNode found = post(VISITOR, "/shop/loom/search", of()).is(200).at("content");
+        assertThat(found).hasSize(1);
+        assertThat(found.get(0).path("loomId").asLong()).isEqualTo(loom);
+        assertThat(found.get(0).path("capitalName").asText()).isEqualTo("Paris");
+    }
+
     private long spool(String name) {
         return post(VISITOR, "/shop/spool", of("name", name)).is(200).id("spoolId");
     }

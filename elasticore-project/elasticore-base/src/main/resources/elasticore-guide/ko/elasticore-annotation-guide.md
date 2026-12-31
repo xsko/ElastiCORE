@@ -844,7 +844,7 @@ articles: List<Article> @dtype(List<ArticleDTO>)
 
 #### @fetchjoin
 > **동작:** JPA · **안 됨:** MyBatis (mode: mybatis) - to-one 관계는 어차피 한 단계 모두 조인됨 (생성 안 됨)
-N+1 방지를 위한 JOIN FETCH. Service의 `withJoinFetches()`에서 적용 - 페이지 검색(`findBySearch`)이 씀. count 쿼리에서 자동 제외. 행은 `DISTINCT` 로 읽음. 엔티티나 함께 읽는 엔티티에 `text`, `longtext`, `html`, `clob`, `blob`, `json` 필드가 있으면 이를 비교하지 못하는 DB 가 있어 `DISTINCT` 를 쓰지 않음. 이때 목록의 행에 거는 직접 만든 조건은 조인 대신 `exists` 로 작성 (3.1.0-rc6 부터).
+N+1 방지를 위한 JOIN FETCH. 다른 도메인의 엔티티도 함께 읽음 (3.1.0-rc7 부터). Service의 `withJoinFetches()`에서 적용 - 페이지 검색(`findBySearch`)이 씀. count 쿼리에서 자동 제외. 행은 `DISTINCT` 로 읽음. 엔티티나 함께 읽는 엔티티에 `text`, `longtext`, `html`, `clob`, `blob`, `json` 필드가 있으면 이를 비교하지 못하는 DB 가 있어 `DISTINCT` 를 쓰지 않음. 이때 목록의 행에 거는 직접 만든 조건은 조인 대신 `exists` 로 작성 (3.1.0-rc6 부터).
 2.x 코드와 v3 번들(3.0.261029-rc4 부터) 모두.
 ```yaml
 postMan: PostMan @fetchjoin
@@ -1614,6 +1614,10 @@ dto:
   CarProfileInfoDTO:
     meta: dto @template(CarProfileDTO,CarInfoDTO)  # 다중 템플릿
 ```
+
+엔티티가 만드는 DTO 와 같은 이름(`Order @expose` 의 `OrderDTO`, `Address @embeddable @dto` 의 `AddressDTO`, `OrderSrchDTO`)으로 선언한
+DTO 는 만들어지던 것을 대신합니다. `@template` 이나 `@searchable` 이 없으면 직접 선언한 필드만 갖고, 여전히 그 엔티티의 DTO 입니다.
+매퍼가 양쪽에 있는 필드를 옮기고 서비스가 그 DTO 로 생성·조회·검색합니다 (3.1.0-rc7 부터).
 
 `@template` 사용시 Entity의 `string(n)` 길이가 DTO에 자동 `@Size(max=n)` 반영.
 

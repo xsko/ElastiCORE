@@ -1411,6 +1411,14 @@ public final class RulesGenRunner {
                 runner.toGenerate.addAll(loader.modelsOf(key));
         }
         runner.runModels = allModels;
+        for (ECoreModel m : allModels) {
+            if (m.getDataTransferModels() == null) continue;
+            ModelComponentItems<io.elasticore.base.model.dto.DataTransfer> dtos =
+                    m.getDataTransferModels().getItems();
+            // What 2.x writes of a search DTO declared so has never compiled: left as it is.
+            boolean search = runner.v3 || runner.kotlin || runner.typescript;
+            for (int i = 0; i < dtos.size(); i++) dtos.get(i).standInForTheReplaced(search);
+        }
         runner.sayNamesOfOneClass();
         runner.findDomainsOfOneName();
         for (Map.Entry<String, ECoreModelContext> en : loader.contexts().entrySet()) {
@@ -3080,6 +3088,8 @@ public final class RulesGenRunner {
     private void generateKeyDto(io.elasticore.base.model.dto.DataTransfer dto, ECoreModel model, String domainDirName) {
         String template = io.elasticore.base.model.dto.TemplateList.namesOf(dto.getMetaInfo());
         if (template == null || template.isEmpty() || template.indexOf(',') >= 0) return;
+        // 2.x writes none for a DTO that does not declare its @template.
+        if (!(v3 || kotlin || typescript) && dto.standsIn()) return;
         // An entity of another domain has its key DTO there, beside its service; the 3.0 code writes no
         // copy of it here (issue 331). The 2.x-compatible output keeps the one 2.x writes.
         if ((v3 || kotlin || typescript)

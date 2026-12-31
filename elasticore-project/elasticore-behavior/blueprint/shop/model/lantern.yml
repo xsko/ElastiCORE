@@ -1,0 +1,37 @@
+entity:
+  Wick:
+    meta: entity @embeddable @dto -- a value whose DTO is written out below
+    fields:
+      stuff: string(20)
+      width: int
+
+  Lantern:
+    meta: entity @root @editable @expose(20) -- its DTO and its search are written out below, without a word of what they are of
+    fields:
+      lanternId: long @id @sequence
+      name: string(50)
+      note: string(50) @default(kept)
+      wick: Wick @dtype(WickDTO) @embedded
+
+dto:
+  WickDTO:
+    meta: dto
+    fields:
+      stuff: string(20)
+      width: int
+
+  LanternDTO:
+    meta: dto
+    fields:
+      lanternId: long @id
+      name: string(50)
+      wick: WickDTO
+
+  LanternSrchDTO:
+    meta: dto
+    fields:
+      name: string(50) @search(like)
+
+  # Without a field of its own.
+  LanternEmptyDTO:
+    meta: dto

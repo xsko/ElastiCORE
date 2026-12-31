@@ -56,10 +56,11 @@ public class DtoCleanFileRules implements CodeRules {
         }
 
         c.ensureClassAnnotation(AnnoCode.of("lombok.Getter"))
-         .ensureClassAnnotation(AnnoCode.of("lombok.Setter"))
-         .ensureClassAnnotation(AnnoCode.of("lombok.experimental.SuperBuilder"))
-         .ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"))
-         .ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
+                .ensureClassAnnotation(AnnoCode.of("lombok.Setter"))
+                .ensureClassAnnotation(AnnoCode.of("lombok.experimental.SuperBuilder"))
+                .ensureClassAnnotation(AnnoCode.of("lombok.NoArgsConstructor"));
+        // Without a field of its own the two constructors are one, and the class did not compile.
+        if (!e.ownFields().isEmpty()) c.ensureClassAnnotation(AnnoCode.of("lombok.AllArgsConstructor"));
 
         // A DTO leaves nulls out of its JSON unless the model asks for them.
         // The value is written fully qualified so the class annotation needs
