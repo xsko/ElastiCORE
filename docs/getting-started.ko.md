@@ -58,7 +58,7 @@ Spring Web, Spring Data JPA, Validation, Lombok, H2 를 고릅니다(기본값�
 
 <properties>
   <java.version>17</java.version>
-  <elasticore.version>3.1.0-rc6</elasticore.version>
+  <elasticore.version>3.1.0-rc7</elasticore.version>
 </properties>
 
 <dependencies>

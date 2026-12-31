@@ -164,7 +164,7 @@ The DSL, `env.yml` and the generated code are the same. Maven 3.9 or later on Ja
     <plugin>
       <groupId>io.elasticore</groupId>
       <artifactId>elasticore-maven-plugin</artifactId>
-      <version>3.1.0-rc6</version>
+      <version>3.1.0-rc7</version>
       <configuration>                            <!-- here, not in the <execution>: a goal you type reads only this one -->
         <architecture>hexagonal</architecture>   <!-- layered | ddd | hexagonal -->
         <language>java</language>                <!-- java | kotlin -->
@@ -641,7 +641,7 @@ config:
 
 ElastiCORE **3.0** supports both Spring Boot 3 and 4. 2.2 supports only Spring Boot 3.
 Verified versions: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1. The tests of the runtime library and those
-of a generated application (Java, layered, JPA) run on Spring Boot 4.2.1 too (Hibernate 7.4). 3.1.0-rc6 does not start on Spring Boot 4.2: use a later version there.
+of the generated applications (JPA, MyBatis and MongoDB, Java and Kotlin, layered and hexagonal) run on Spring Boot 4.2.1 too (Hibernate 7.4). 3.1.0-rc6 does not start on Spring Boot 4.2: use a later version there.
 
 > **Spring Framework on Spring Boot 3.** `elasticore-springboot3` is built against Spring Boot 3.5.16, the last Boot 3
 > release, and so against Spring Framework 6.2.19. Releases of 6.2 after 6.2.19 come only with Spring's commercial
