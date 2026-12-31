@@ -1,3 +1,136 @@
+## 3.1.0-rc7
+
+### Bug Fixes (Spring Boot 4.2, and warnings with nothing to correct)
+
+#### An application starts on Spring Boot 4.2
+- Why: 3.1.0-rc6 did not start there: `NoSuchMethodError: FormHttpMessageConverter.getPartConverters()` (issue 614). Spring Framework 7.1
+  moved that method to `MultipartHttpMessageConverter`, and the runtime called it wherever Spring MVC is on the class path, whether or
+  not the model has a `@Mask`. Now the runtime asks for the method by its name, on whichever converter has it, so the parts of a
+  multipart answer are masked on 7.0 and on 7.1.
+- Why no test showed it: the library was tested on the Spring Boot it is compiled against alone, 4.0.10. `newestBootTest`, a part of
+  `check`, runs the same test classes on 4.2.1, and `elasticore-behavior:jpa-java-layered-boot4` runs every behaviour test there.
+- Checked: `ConverterModulesOnBoot4Test` fails on 4.2.1 without the change and passes with it, on 4.0.10 as well.
+- Files: `ConverterModules`, `elasticore-springboot4/build.gradle`, the env guide.
+
+#### On Spring Boot 4.2 a row that names a hidden one is found, and saved again
+- Why: with a row filter (`@jpa:SQLRestriction`) on `Card`, Hibernate 7.4 reads the path `loan.card.cardId` from the row of the card, where
+  up to 7.3 it read the column of the loan. For a hidden card it finds nothing: a search by the key the answer has shown (`@ref(card.cardId)`)
+  had no row, and a loan that names the hidden card by a key field of its own was refused with a 404 when saved again.
+- Now the generated condition reads the column of the loan, `r.get("card$cardId")`, or the field `@joinBy` names, also in a value object, and
+  the runtime asks with `fk(...)`. The rows found on the other versions of Hibernate are the same. The generated mapper changes in the searches by
+  such a key alone: a reference to an entity without a row filter is searched as before.
+- Your own JPQL: `fk(l.card) = :id` in place of `l.card.cardId = :id`, to find a hidden card on 4.2 as well.
+- Checked: `HiddenKeysTest`, `HiddenRowsTest` of the runtime on Hibernate 6.6, 7.2 and 7.4; `HiddenReferenceTest`, layered, ddd and hexagonal, Java
+  and Kotlin; `HiddenRowsTest` of `elasticore-behavior`, over HTTP.
+- Files: `HiddenRows`, `HiddenReference`, `MapperSpecRules`, the env guide.
+
+#### A key DTO no longer warns of a row that is left out of it
+- Why: since 3.1.0-rc6 a DTO with `@template(Post)` made the build say `Post.author is left out: ...`, for the key DTO written beside it,
+  and `elcoreValidate -Pstrict` failed on it (issue 615). A key DTO holds the key alone. A DTO that would carry the row still says so. The
+  generated files are the same.
+- Checked: layered, ddd and hexagonal, Java and Kotlin, over JPA, MyBatis and MongoDB (`GuardedRowsInADtoTest`).
+- Files: `ServiceAccessRules`.
+
+#### `-Pstrict` does not count what the Ossie export leaves out because the model says so
+- Why: since 3.1.0-rc6 every line of the export was a DSL warning, also `Member: the unique key [email] is not exported` for
+  `email: string(100) @unique @sensitive`, where the model has nothing to correct (issue 616).
+- Now a unique key, or a relationship, that is left out for a mark of the model on the column (`@sensitive`, `@password`, `@writeonly`,
+  `@nooutput`, `@encrypt`) is a note: printed by the build, under "Notes of the run" in `validate.md`, of kind `note` in `validate.json`. A
+  dataset that loses its primary key, a relationship to such a key and the other `[ossie]` lines stay warnings.
+- Checked: `ValidateTest`, `OssieLeftOutColumnsTest`.
+- Files: `OssieSemanticModelExporter`, `RulesGenRunner`, the annotation and rule guides.
+
+### Bug Fixes (DTOs declared by hand, `@fetchjoin` across domains)
+
+#### A DTO declared under the name of the one an entity makes is the DTO of that entity
+- Why: `DeliveryDTO` declared with `meta: dto` beside `Delivery @embeddable @dto` replaced the made one and was then the DTO of nothing:
+  the mapper had no `mapping` for it while others called it, and the project did not compile (issue 624). The same held for the DTO of an
+  `@expose` entity (no key DTO either) and for a search DTO (no `toSpec`). With `@dto` alone it compiled and could not be mapped.
+- Now it keeps the fields it declares and is mapped, searched by and guarded as one with `@template` or `@searchable` is. A DTO that says
+  `@template`, `@searchable` or `@searchResult` itself is read as before.
+- The 2.x-compatible output maps such a DTO as 2.x does. Its search DTO is unchanged.
+- Checked: `DeclaredDtoTest` (layered, ddd, hexagonal; Java and Kotlin; JPA and MyBatis), the behaviour test of the same name in every
+  application, and the 2.x generator's files of the same models.
+- Files: `DataTransfer`, `AbstractDataModel`, `DataTransferModelLoader`, `RulesGenRunner`.
+
+#### A Java DTO without a field of its own compiles
+- Why: it had `@NoArgsConstructor` and `@AllArgsConstructor`, which are the same constructor then (issue 620).
+- Files: `DtoCleanFileRules`.
+
+#### `@fetchjoin` and `table.autoJoin` fetch an entity of another domain
+- Why: the page search fetched only relations to entities of its own domain, and said nothing of the others, which were read a query per
+  row (issue 623). 2.x fetched them, so the 2.x-compatible output does again as well.
+- Checked: `FetchJoinTest`, and `FetchedSortsTest` of the behaviour applications.
+- Files: `JpaServiceCompatFileRules`.
+
+### Bug Fixes (SQL of a database port)
+
+#### A port's method runs as its SQL says, whatever its name
+- Why: an `int` method was a write if its name contained `insert`, `update` or `delete`, and a query otherwise (issue 618). `addItem` with an
+  `INSERT` was run as a query: over MyBatis the row was written and the method answered `null`, and `findUpdatedCount` with a
+  `SELECT COUNT(*)` became an `<update>`. The build said nothing.
+- Now the statement decides: `INSERT`, `UPDATE`, `DELETE`, `MERGE` and `REPLACE`, after a `WITH` too, are writes, and a `SELECT` is a query. The
+  name decides, as before, only where the statement does not say: a `RETURNING` or `OUTPUT`, a `CALL`, a `${name}` in the first place.
+- `return: long`, and `return: void` over JPA, work for a write as `int` does. They were run as queries.
+- Over MyBatis in Java a method without a `return` whose SQL answers a number did not compile: the port said `int` and its adapter
+  `Integer`. The adapter now says what the port does.
+- For existing projects: a method whose name and SQL agree runs as before. One whose name said something else is now run as its SQL is. An
+  executor of your own (`DbmsSqlExecutor`) goes by the name, unless it answers the new `statement(...)`.
+
+#### The build warns of SQL that asks for what its method does not have
+- Why: a `:name` that is no field of the input DTO, and a JDBC `?`, were written into the mapper without a word, and failed at each call
+  (issue 619). Over JPA `NULL` was bound, and the query found nothing.
+- Now a `:name`, `${name}` or `/* if:name */` that the method does not have, a `?`, and DML whose return type is no count are DSL warnings with the
+  port and the method. `elcoreValidate -Pstrict` counts them.
+
+#### A DTO beside a Pageable is bound over JPA too
+- Why: `findPage(SearchDTO input, Pageable pageable)` bound none of the DTO's fields over JPA and JDBC, where MyBatis bound them all.
+
+- Checked: `PortStatementsTest` (Java and Kotlin; layered, ddd and hexagonal; JPA and MyBatis), `DbmsStatementTest` of the runtime, and
+  `PortEnumTest` of `elasticore-behavior`, which runs the port in every SQL combination.
+- Files: `PortStatements`, `MyBatisPortRules`, `SpecFactory`, `DbmsServiceProxyFactory`, `DbmsSqlExecutor`, `SqlPortGateway`, the port guide.
+
+### Spring Boot 4: a renamed field and a BigInteger over MongoDB
+
+#### A field with `@json(name)` was answered under two names
+- Where: Spring Boot 4 only, a field whose second letter is upper-case (`xNamed`) and that has `@json(anotherName)`: in Kotlin in
+  every DTO and value object, in Java in a value object that the API holds itself (`ddd`, `hexagonal`).
+- Was: the answer had the value as `anotherName` and as `XNamed`. Jackson 3 joins a field and its getter by the field's
+  name, but not where an annotation renames it.
+- Now: the annotations are on the accessors too, as they are on Spring Boot 3, and the answer has the one name.
+
+#### A `biginteger` field could not be stored in MongoDB
+- Where: `mode: mongo` on Spring Boot 4, in every language and architecture.
+- Was: `Can't find a codec for ... java.math.BigInteger` on the first write. Spring Data MongoDB 5 has no default for the type.
+- Now: the field says `@Field(targetType = FieldType.STRING)`, which is how Spring Boot 3 stores it, so documents written
+  there are read as they are.
+
+- For existing projects: generate again. The code for Spring Boot 3 and the 2.x output are the same as before.
+- Checked: `OneJsonAnnotationTest`, `MongoBigIntegerTest`; the behaviour applications of every store, language and
+  architecture on Spring Boot 4.2.1 (`-PbehaviorBoot=4`), which the nightly CI run now does.
+- Files: `FieldAccess`, `ValueObjectBoundaryRules`, `MongoDocs`, `MongoEntityFileRules`, `behavior.gradle`, `ci.yml`
+
+### Runtime class path (Gradle plugin, for #621)
+
+#### An application no longer gets the libraries it does not use
+- Why: an application with `meta: dbms` ports only, or with no port, had WebFlux, Netty with its native libraries, Guava and
+  the XML data formats on its runtime class path. They came with `elasticore-base` and `elasticore-springboot3` /
+  `-springboot4`, clashed with an older Guava or Netty of the application's own, and let Spring MVC answer in XML.
+- Now: the plugin leaves out of what these dependencies bring
+  - always: Guava, JavaParser and java-diff-utils, which only the generator uses, on its own class path
+  - without an HTTP port in the blueprint, in a servlet application: `spring-boot-starter-webflux`, `io.netty` and
+    `jackson-dataformat-xml`
+- Stays: a library the build declares itself, everything in a build with `output = 'v2'`, and the published POMs. A Maven build
+  finds the exclusions to write in the environment guide 3-2.
+- An HTTP port interface written by hand, which the blueprint does not hold, stops the application at the start with the
+  dependencies to add.
+- For existing projects: an application that relied on one of these libraries arriving through ElastiCORE declares it
+  (migration guide, "Libraries the application does not use"). The generated code is the same.
+- Checked: `UnusedLibrariesTest` (Gradle plugin, with the configuration cache), `PortServiceRegistrarTest`; the pet stores (Spring
+  Boot 4) and the MyBatis samples (Spring Boot 3) run their tests without these libraries, and the MyBatis pet store
+  answers 406 to `Accept: application/xml`; the behaviour applications declare the XML library and go on answering in XML.
+- Files: `UnusedLibraries`, `ElastiCorePlugin`, `PortServiceRegistrar`
+
 ## 3.1.0-rc6
 
 ### Bug Fixes (relations)

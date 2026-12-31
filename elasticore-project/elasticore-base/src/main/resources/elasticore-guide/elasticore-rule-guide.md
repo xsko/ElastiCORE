@@ -1784,7 +1784,7 @@ pluginManagement {
 
 ```gradle
 plugins {
-    id 'io.elasticore' version '3.1.0-rc6'
+    id 'io.elasticore' version '3.1.0-rc7'
 }
 
 elasticore {

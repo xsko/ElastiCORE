@@ -164,7 +164,7 @@ Gradle 플러그인의 태스크가 goal 로, 설정이 같은 이름의 `<confi
     <plugin>
       <groupId>io.elasticore</groupId>
       <artifactId>elasticore-maven-plugin</artifactId>
-      <version>3.1.0-rc6</version>
+      <version>3.1.0-rc7</version>
       <configuration>                            <!-- <execution> 안이 아니라 여기: 직접 치는 goal 은 이것만 읽음 -->
         <architecture>hexagonal</architecture>   <!-- layered | ddd | hexagonal -->
         <language>java</language>                <!-- java | kotlin -->
@@ -641,7 +641,7 @@ config:
 
 ElastiCORE **3.0**은 Spring Boot 3과 4 둘 다 지원합니다. 2.2는 Spring Boot 3만 지원합니다.
 확인한 버전: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1. 런타임 라이브러리의 테스트와
-생성된 애플리케이션(Java, layered, JPA)의 테스트는 Spring Boot 4.2.1(Hibernate 7.4)에서도 돕니다. 3.1.0-rc6 은 Spring Boot 4.2 에서 시작되지 않습니다: 그 뒤 버전을 쓰십시오.
+생성된 애플리케이션(JPA·MyBatis·MongoDB, Java·Kotlin, layered·hexagonal)의 테스트는 Spring Boot 4.2.1(Hibernate 7.4)에서도 돕니다. 3.1.0-rc6 은 Spring Boot 4.2 에서 시작되지 않습니다: 그 뒤 버전을 쓰십시오.
 
 > **Spring Boot 3 의 Spring Framework.** `elasticore-springboot3` 은 마지막 Boot 3 릴리스인 Spring Boot 3.5.16, 곧
 > Spring Framework 6.2.19 로 빌드합니다. 6.2.19 이후의 6.2 릴리스는 Spring 의 상용 지원으로만 나옵니다. 6.2.19 에 보고된

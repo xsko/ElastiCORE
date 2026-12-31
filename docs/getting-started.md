@@ -58,7 +58,7 @@ needs Maven 3.9 or later. In the `pom.xml` Spring Initializr gives you, or a new
 
 <properties>
   <java.version>17</java.version>
-  <elasticore.version>3.1.0-rc6</elasticore.version>
+  <elasticore.version>3.1.0-rc7</elasticore.version>
 </properties>
 
 <dependencies>
