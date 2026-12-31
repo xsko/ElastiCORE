@@ -8,6 +8,7 @@ import io.elasticore.base.model.pub.rules.SourceCode;
 import io.elasticore.base.model.pub.rules.base.PortStatements;
 import io.elasticore.base.model.pub.rules.base.RepositoryBaseRules;
 import io.elasticore.base.model.pub.rules.base.RuleText;
+import io.elasticore.base.model.pub.rules.base.SharedPortNames;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -63,6 +64,12 @@ public class MyBatisPortRules implements CodeRules {
     public static String packageOf(PortSpec p) {
         String pkg = p.pkg("persistence");
         return pkg == null || pkg.isEmpty() ? p.pkg("repository") : pkg;
+    }
+
+    /** The full name where two domains have a port of this name, whose beans Spring would call alike. */
+    private static String beanName(PortSpec p, String suffix) {
+        return SharedPortNames.annotationValue(
+                packageOf(p), p.getName(), suffix, SharedPortNames.ofMyBatis(p.getName()));
     }
 
     // ---- reading one operation ------------------------------------------------
@@ -490,6 +497,9 @@ public class MyBatisPortRules implements CodeRules {
     void mapper(PortSpec p) {
         SourceCode c = ctx(p);
         c.template("mybatis_portMapper");
+        // MyBatis's scan reads the name of a mapper's bean from @Component; @Mapper has none to give.
+        String name = beanName(p, "Mapper");
+        c.var("beanName", name.isEmpty() ? "" : "\n@org.springframework.stereotype.Component" + name);
         if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
             kotlinMapper(c, p);
             return;
@@ -575,6 +585,7 @@ public class MyBatisPortRules implements CodeRules {
     void adapter(PortSpec p) {
         SourceCode c = ctx(p);
         c.template("mybatis_portAdapter");
+        c.var("beanName", beanName(p, "Adapter"));
         if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
             kotlinAdapter(c, p);
             return;

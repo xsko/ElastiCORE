@@ -1,0 +1,10 @@
+# The shop and the account domain have a port of one name: each is a bean, and answers with its own SQL.
+port:
+  RollDb:
+    meta: dbms
+    methods:
+      called:
+        params:
+          name: string
+        return: List<string>
+        query: SELECT 'account' FROM signals WHERE name = :name

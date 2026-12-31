@@ -18,7 +18,7 @@ blueprint-value-unstored/   a value object that takes from an @abstract class wh
 blueprint-hierarchies/    entities that extend one another, each with rows, which is JPA's: in its combinations alone
 blueprint-many-searches/  a domain with more searched fields than one class can hold the conditions of, and one at the limit: JPA alone
 blueprint-fetched-sorts/  relations a search fetches, and sorts by others: JPA
-blueprint-native-query/  a query in SQL, which MongoDB does not run: not in its combinations
+blueprint-native-query/  a query in SQL, which MongoDB does not run, and two domains' ports of one name: not in its combinations
 blueprint-hidden-rows/  a row filter in SQL, an entity's own and its parent's: not in MongoDB's combinations
 blueprint-hidden-values/  a value object that refers to a row such a filter hides: layered JPA
 blueprint-hidden-whole-values/  the same where the API holds the value itself: ddd and hexagonal over JPA
