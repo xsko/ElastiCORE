@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.elasticore.springboot.autoconfigure.ElastiCoreMaskAutoConfiguration;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -18,6 +19,8 @@ import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.AbstractJacksonHttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.HttpMessageConverters;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
@@ -29,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -192,6 +196,33 @@ class ConverterModulesOnBoot4Test {
                         assertShown(context, format.getKey(), format.getValue());
                     }
                 });
+    }
+
+    @Test
+    @DisplayName("the parts of a multipart answer: Spring Framework 7.0 and 7.1 keep them in different converters")
+    void theParts() {
+        runner.run(context -> {
+            int jackson = 0;
+            for (HttpMessageConverter<?> converter :
+                    context.getBean(RequestMappingHandlerAdapter.class).getMessageConverters()) {
+                for (Object part : parts(converter)) {
+                    if (!(part instanceof AbstractJacksonHttpMessageConverter<?> writes)) continue;
+                    jackson++;
+                    assertTrue(
+                            writes.getMapper().registeredModules().stream()
+                                    .anyMatch(module -> MaskJackson2.NAME.equals(module.getModuleName())),
+                            part.getClass().getName());
+                }
+            }
+            assertTrue(jackson > 1, "converters on Jackson among the parts: " + jackson);
+        });
+    }
+
+    private static List<?> parts(HttpMessageConverter<?> converter) throws ReflectiveOperationException {
+        for (Method method : converter.getClass().getMethods()) {
+            if (method.getName().equals("getPartConverters")) return (List<?>) method.invoke(converter);
+        }
+        return List.of();
     }
 
     @Configuration

@@ -2114,7 +2114,7 @@ relationships:
 | Entity (except `@abstract` and `@embeddable`) | `datasets[]` | `source` = the table (`table.prefix` + the `@table` name or the entity's) |
 | `-- label` | `description` | |
 | `@id` field (including a composite key) | `primary_key` | The whole key or none. A reference in it (`bill: Bill @id @ManyToOne`) is there by its join column. Nothing joins on a part of a key: a relationship to an entity whose key holds a reference, and a key that holds a reference to one, are left out with a warning (from 3.1.0-rc6) |
-| `@unique`, `@Index(unique="true")` | `unique_keys` | By the column name of the dataset field - an attribute name in `columnList` (`seatNo`) becomes the column of that field (`seat_no`, or the `@column` name if there is one), a column name belongs to that field regardless of case (`HALL_ID` if `@column(HALL_ID)`), and any other name follows Hibernate (`seqCd` -> `seq_cd`). The same key appears once. A key that holds a column the export leaves out (`@password`, `@writeonly`, `@sensitive`) is not written at all, with a `[ossie]` warning - its other columns alone are another key, which is not unique |
+| `@unique`, `@Index(unique="true")` | `unique_keys` | By the column name of the dataset field - an attribute name in `columnList` (`seatNo`) becomes the column of that field (`seat_no`, or the `@column` name if there is one), a column name belongs to that field regardless of case (`HALL_ID` if `@column(HALL_ID)`), and any other name follows Hibernate (`seqCd` -> `seq_cd`). The same key appears once. A key that holds a column the export leaves out (`@password`, `@writeonly`, `@sensitive`) is not written at all, with a `[ossie]` note that `-Pstrict` does not count - its other columns alone are another key, which is not unique |
 | Value field | `fields[]` + `expression.sql` (column) + `datatype` | The type mapping is the "Value types at a glance" table in the DSL guide |
 | `@formula(sql)` | `expression` = that SQL | A computed column. An expression goes in `expression.sql`; if it contains a subquery (SELECT), one `ANSI_SQL` entry in `nonportable_dialects` - see "Form of the expression" below |
 | Fields of `@extend(Parent)` | `fields` of the child dataset | Because the inherited columns are also in that table |
@@ -2325,6 +2325,7 @@ mvn elasticore:validate -Delasticore.strict   # built with Maven (the reports in
 | A conflict left in a file (`<<<<<<< yours`) | Fails |
 | A file you edited that the build leaves as it is | Passes, listed |
 | A DSL warning, those of the Ossie export (`[ossie]`) among them | Passes, listed (fails with `-Pstrict`) |
+| A unique key or a relationship the Ossie export leaves out for a mark of the model (`@sensitive`, `@writeonly` ...) | Passes, listed under the notes, with `-Pstrict` too |
 | A file without a header and without a base in `.elasticore/generated-base.zip` | Passes, listed as not checked |
 
 - A file the build would write that is not there fails only in a project that keeps its generated sources in git (one

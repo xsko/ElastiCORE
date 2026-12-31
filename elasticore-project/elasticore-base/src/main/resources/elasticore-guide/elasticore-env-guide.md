@@ -640,7 +640,8 @@ config:
 ## 3-1. Spring Boot 4 (ElastiCORE 3.0)
 
 ElastiCORE **3.0** supports both Spring Boot 3 and 4. 2.2 supports only Spring Boot 3.
-Verified versions: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
+Verified versions: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1. The tests of the runtime library and those
+of a generated application (Java, layered, JPA) run on Spring Boot 4.2.1 too (Hibernate 7.4). 3.1.0-rc6 does not start on Spring Boot 4.2: use a later version there.
 
 > **Spring Framework on Spring Boot 3.** `elasticore-springboot3` is built against Spring Boot 3.5.16, the last Boot 3
 > release, and so against Spring Framework 6.2.19. Releases of 6.2 after 6.2.19 come only with Spring's commercial
@@ -1511,7 +1512,9 @@ With a row filter on `Card` (`@jpa:SQLRestriction`), Hibernate reads `loan.card`
 - Under ddd and hexagonal the API holds a value object as it is. The answer has `"keeper": null` for a hidden card, without its key, and an update that sends the value without a keeper keeps the key.
   So a client cannot take a hidden card away by sending `null`, since it cannot tell it from none. It can name another card. A shown card is taken away by `null` as before.
   In your own code `place.withStreet("...")` keeps the key. A value you make with the constructor has none, and is stored without the card.
-- `card$cardId` is not part of any API, table, client or query class. In JPQL say `l.card.cardId`, which knows the key of a hidden card too.
+- `card$cardId` is not part of any API, table, client or query class. A search by `@ref(card.cardId)` reads it.
+- In JPQL of your own ask for a hidden card with `fk(l.card) = :id`, and select its key with `l.card$cardId`. `l.card.cardId` knows it up to Spring Boot 4.1:
+  Hibernate 7.4 (Spring Boot 4.2) reads that path from the row of the card, and finds nothing for a hidden one.
 
 ## 7. apiPath setting
 

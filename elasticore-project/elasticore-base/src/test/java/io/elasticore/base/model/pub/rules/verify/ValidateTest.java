@@ -118,12 +118,14 @@ public class ValidateTest {
 
             assertEquals(0, run(project, true, false, log), log[0]);
             assertTrue(report(project).contains(warning), report(project));
-            assertEquals(1, run(project, true, true, log), log[0]);
-            assertTrue(report(project).contains("1 DSL warning(s) (-Pstrict)"), report(project));
+            // Left out because the model says so: nothing to correct, so -Pstrict passes (issue 616).
+            assertEquals(0, run(project, true, true, log), log[0]);
+            assertTrue(report(project).contains("## Notes of the run"), report(project));
             JsonNode json = new ObjectMapper().readTree(new File(project, "build/elasticore/validate.json"));
             String said = null;
             for (JsonNode f : json.get("findings")) {
-                if (f.get("kind").asText().equals("dslWarning")) said = f.toString();
+                assertFalse(f.get("kind").asText().equals("dslWarning"), f.toString());
+                if (f.get("kind").asText().equals("note")) said = f.toString();
             }
             assertTrue(said != null && said.contains("the unique key [pin]") && said.contains("model.yml"), "" + said);
             assertEquals(before, tree(project), "the validation wrote nothing");

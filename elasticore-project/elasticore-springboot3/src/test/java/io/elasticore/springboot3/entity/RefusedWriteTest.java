@@ -114,7 +114,7 @@ class RefusedWriteTest {
     }
 
     @Test
-    @DisplayName("a member the request added, never written: the row is let go, and read afresh")
+    @DisplayName("a member the request added, never written: the row is read again as stored, without it")
     void aRowThatCannotBeReadAgainIsLetGo() {
         long id = order();
         tx.executeWithoutResult(s -> {
@@ -128,11 +128,15 @@ class RefusedWriteTest {
 
             RefusedWrite.discard(em, o, new IllegalStateException("refused"));
 
-            assertThat(em.contains(o)).isFalse();
+            // Up to Hibernate 7.3 the refresh fails and the row is let go; from 7.4 on it is read again.
             RfOrder again = em.find(RfOrder.class, id);
             assertThat(again.memo).isEqualTo("stored");
             assertThat(again.lines).hasSize(1);
             assertThat(memoInTheTable(id)).isEqualTo("stored");
+            assertThat(em.createQuery("select count(l) from RfLine l where l.order.id = :id", Long.class)
+                            .setParameter("id", id)
+                            .getSingleResult())
+                    .isEqualTo(1L);
             s.setRollbackOnly();
         });
     }

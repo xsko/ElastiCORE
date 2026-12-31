@@ -2114,7 +2114,7 @@ relationships:
 | 엔티티 (`@abstract`·`@embeddable` 제외) | `datasets[]` | `source` = 테이블 (`table.prefix` + `@table` 이름 또는 엔티티 이름) |
 | `-- 라벨` | `description` | |
 | `@id` 필드 (복합 키 포함) | `primary_key` | 키 전체를 쓰거나 아예 쓰지 않음. 키에 든 참조(`bill: Bill @id @ManyToOne`)는 조인 컬럼으로 들어감. 키의 일부로는 조인하지 않음: 키에 참조가 든 엔티티로 가는 relationship 과, 그런 엔티티의 참조가 든 키는 경고하고 뺌 (3.1.0-rc6 부터) |
-| `@unique`, `@Index(unique="true")` | `unique_keys` | 데이터셋 필드의 컬럼 이름으로 - `columnList` 의 속성 이름(`seatNo`)은 그 필드의 컬럼(`seat_no`, `@column` 이면 그 이름), 컬럼 이름은 대소문자와 상관없이 그 필드의 것(`@column(HALL_ID)` 이면 `HALL_ID`), 그 밖의 이름은 Hibernate 처럼(`seqCd` → `seq_cd`). 같은 키는 한 번. 내보내기에서 빠지는 컬럼(`@password`, `@writeonly`, `@sensitive`)이 든 키는 통째로 쓰지 않고 `[ossie]` 경고를 냅니다 - 나머지 컬럼만으로는 다른 키이고, 유일하지 않습니다 |
+| `@unique`, `@Index(unique="true")` | `unique_keys` | 데이터셋 필드의 컬럼 이름으로 - `columnList` 의 속성 이름(`seatNo`)은 그 필드의 컬럼(`seat_no`, `@column` 이면 그 이름), 컬럼 이름은 대소문자와 상관없이 그 필드의 것(`@column(HALL_ID)` 이면 `HALL_ID`), 그 밖의 이름은 Hibernate 처럼(`seqCd` → `seq_cd`). 같은 키는 한 번. 내보내기에서 빠지는 컬럼(`@password`, `@writeonly`, `@sensitive`)이 든 키는 통째로 쓰지 않고 `[ossie]` 알림을 냅니다(`-Pstrict` 가 세지 않음) - 나머지 컬럼만으로는 다른 키이고, 유일하지 않습니다 |
 | 값 필드 | `fields[]` + `expression.sql`(컬럼) + `datatype` | 타입 대응은 DSL 가이드 "값 타입 한눈에" 표 |
 | `@formula(sql)` | `expression` = 그 SQL | 계산 컬럼. 식이면 `expression.sql`, 서브쿼리(SELECT)가 들어 있으면 `nonportable_dialects` 의 `ANSI_SQL` 항목 하나 - 아래 "식의 형태" |
 | `@extend(Parent)` 의 필드 | 자식 dataset 의 `fields` | 상속된 컬럼도 그 테이블에 있으므로 |
@@ -2325,6 +2325,7 @@ mvn elasticore:validate -Delasticore.strict   # Maven 프로젝트 (보고서는
 | 충돌 표시가 남은 파일 (`<<<<<<< yours`) | 실패 |
 | 직접 고쳤고 빌드가 그대로 두는 파일 | 통과, 목록에 표시 |
 | DSL 경고, Ossie 내보내기의 경고(`[ossie]`)도 포함 | 통과, 목록에 표시 (`-Pstrict` 면 실패) |
+| 모델의 표시(`@sensitive`, `@writeonly` 등) 때문에 Ossie 내보내기에서 빠진 유일 키나 relationship | 통과, 알림 목록에 표시 (`-Pstrict` 도 통과) |
 | 헤더도 없고 `.elasticore/generated-base.zip` 에 기준도 없는 파일 | 통과, 점검하지 못한 파일로 표시 |
 
 - 빌드가 쓸 파일이 없을 때는 생성 소스를 git 에 두는 프로젝트(그중 하나라도 있는 프로젝트)에서만 실패합니다.

@@ -15,7 +15,8 @@ spring:
     activate:
       on-profile: jpa | mybatis
   datasource:
-    url: jdbc:h2:mem:behavior;DB_CLOSE_DELAY=-1
+    # A database for each context: Spring 7 starts another one for a nested test class.
+    url: "jdbc:h2:mem:behavior-${random.uuid};DB_CLOSE_DELAY=-1"
   sql:
     init:
       mode: always

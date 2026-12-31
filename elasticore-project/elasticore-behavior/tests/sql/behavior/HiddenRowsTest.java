@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,6 +81,9 @@ class HiddenRowsTest extends Behavior {
         // One such row takes no other out of the page.
         assertThat(keys(post(VISITOR, "/shop/booklet/search", of()).is(200), "bookletId"))
                 .contains(first, booklet);
+        // Its answer says the key, so a search by it finds the row.
+        assertThat(keys(post(VISITOR, "/shop/booklet/search", of(key, named)).is(200), "bookletId"))
+                .containsExactly(booklet);
 
         put(VISITOR, "/shop/booklet", of("bookletId", booklet, "title", "third"))
                 .is(200);
@@ -171,6 +175,11 @@ class HiddenRowsTest extends Behavior {
 
             Answer page = post(VISITOR, "/shop/bookletSlot/search", of()).is(200);
             assertThat(keys(page, "slotId")).contains(slot);
+            for (Map<String, Object> by : List.of(of("labelPamphletId", label), of("sparePamphletId", spare))) {
+                assertThat(keys(post(VISITOR, "/shop/bookletSlot/search", by).is(200), "slotId"))
+                        .as(by.toString())
+                        .containsExactly(slot);
+            }
             Answer read = get(VISITOR, "/shop/bookletSlot/" + slot).is(200);
             assertThat(read.at("labelNo").asLong()).as(read.text()).isEqualTo(label);
             assertThat(read.at("sparePamphletId").asLong()).as(read.text()).isEqualTo(spare);

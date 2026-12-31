@@ -118,7 +118,7 @@ if (naming) {
 
 dependencyManagement {
 	imports {
-		if (boot == '4') mavenBom('org.springframework.boot:spring-boot-dependencies:4.0.10')
+		if (boot == '4') mavenBom('org.springframework.boot:spring-boot-dependencies:4.2.1')
 		else mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
 			// The patch releases the other samples take, with the reasons (elasticore-template-ddd-mybatis).
 			bomProperty 'tomcat.version', '10.1.59'

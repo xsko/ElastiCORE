@@ -327,7 +327,8 @@ public class HiddenReferenceTest {
 
     @ParameterizedTest
     @CsvSource({"java,''", "kotlin,''", "java,'    mapping: xml|'", "kotlin,'    mapping: xml|'"})
-    @DisplayName("the key beside a reference is the entity's alone: no table, document, query class or client has it")
+    @DisplayName(
+            "the key beside a reference is the entity's: no table, document, query class or client has it, a search reads it")
     public void nothingElseNamesIt(String language, String config) throws Exception {
         String model = LAYERED.replace(" AUDITED", "");
         String saved = System.getProperty(RulesConfig.PROP_RULES_ADD);
@@ -339,7 +340,8 @@ public class HiddenReferenceTest {
             for (GeneratedProject written : new GeneratedProject[] {ddl, client}) {
                 written.files().forEach((name, text) -> {
                     // Not the merge base, a zip of what is compared here, nor the guides, which explain it.
-                    if (name.matches(".*\\.(?:zip|md)") || !text.contains("card$cardId")) return;
+                    if (name.matches(".*\\.(?:zip|md)")
+                            || !text.replace("r.get(\"card$cardId\")", "").contains("card$cardId")) return;
                     assertTrue(written == ddl && (name.endsWith(entity) || name.endsWith("/orm.xml")), name);
                 });
             }
@@ -1065,6 +1067,59 @@ public class HiddenReferenceTest {
                     "@Column(name = \"card_seat_grade\"",
                     "@Convert(converter = Grade.EntityConverter.class)");
             assertTrue(p.log.contains("no answer shows Card.seat as it is"), p.log);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"layered,java", "layered,kotlin", "ddd,java", "ddd,kotlin", "hexagonal,java", "hexagonal,kotlin"})
+    @DisplayName("a search by the key of a row that may be hidden reads the column of the row that names it")
+    public void aSearchByTheKey(String architecture, String language) throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Card:",
+                "    meta: entity @root @expose(20) @jpa:SQLRestriction(\"gone = 0\")",
+                "    fields:",
+                "      cardId: long @id",
+                "      gone: int",
+                "  Pen:",
+                "    meta: entity @root @expose(20)",
+                "    fields:",
+                "      penId: long @id",
+                "  Place:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      keeper: Card @ManyToOne",
+                "  Loan:",
+                "    meta: entity @root @expose(20)",
+                "    fields:",
+                "      loanId: long @id",
+                "      card: Card @ManyToOne",
+                "      pen: Pen @ManyToOne",
+                "      labelNo: long",
+                "      label: Card @ManyToOne @joinBy(labelNo)",
+                "      home: Place @embedded",
+                "dto:",
+                "  LoanSrchDTO:",
+                "    meta: dto @searchable(entity=Loan)",
+                "    fields:",
+                "      byCard: long @ref(card.cardId) @search(eq) @searchFlag(noCard, isNull)",
+                "      byPen: long @ref(pen.penId) @search(eq)",
+                "      byLabel: long @ref(label.cardId) @search(eq)",
+                "      byKeeper: long @ref(home.keeper.cardId) @search(eq)",
+                "");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, "jpa", "", model)) {
+            String mapper = p.file("CrmMapper");
+            int from = mapper.indexOf("searchDTO.");
+            String asked =
+                    mapper.substring(from, mapper.indexOf("return sp", from)).replaceAll("get<\\w+\\??>", "get");
+            boolean layered = "layered".equals(architecture);
+            String mark = "kotlin".equals(language) ? "\\$" : "$";
+            has(asked, "r.get(\"" + (layered ? "card" + mark + "cardId" : "cardId") + "\")", "r.get(\"labelNo\")");
+            // Of a value the attribute is there in every architecture.
+            has(asked, "r.get(\"home\").get(\"keeper" + mark + "cardId\")");
+            assertFalse(asked.contains(".get(\"cardId\")") && layered, asked);
+            if (layered) has(asked, "r.get(\"pen\").get(\"penId\")");
         }
     }
 

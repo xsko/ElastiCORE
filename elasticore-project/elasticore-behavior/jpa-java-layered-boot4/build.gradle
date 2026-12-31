@@ -14,10 +14,4 @@ ext.store = 'jpa'
 ext.boot = '4'
 apply from: '../behavior.gradle'
 
-// The whole model is generated and compiled; what is asked is what the version of Hibernate decides.
-test {
-	filter {
-		includeTestsMatching '*FetchedSortsTest'
-		includeTestsMatching '*CapitalNamesTest'
-	}
-}
+// Every test, on the newest Spring Boot 4: what its versions of Spring and Hibernate do otherwise is found here.
