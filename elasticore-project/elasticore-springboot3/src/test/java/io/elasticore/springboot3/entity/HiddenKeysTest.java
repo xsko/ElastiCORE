@@ -699,13 +699,24 @@ class HiddenKeysTest {
     }
 
     @Test
-    @DisplayName("a query says the key of a reference as before, of a hidden row too")
+    @DisplayName("a query finds the key of a hidden row in the column of the reference")
     void aQueryOfTheDevelopers() {
+        // From 7.4 on Hibernate reads the key at the end of the path from the row it names.
+        String[] version = org.hibernate.Version.getVersionString().split("\\.");
+        int number = Integer.parseInt(version[0]) * 100 + Integer.parseInt(version[1]);
+        List<Long> byPath = number < 704 ? List.of(2L) : List.of();
         run(s -> {
-            assertThat(s.createSelectionQuery("select l.loanId from Loan l where l.card.cardId = 2", Long.class)
+            String loans = "select l.loanId from Loan l where ";
+            assertThat(s.createSelectionQuery(loans + "l.card.cardId = 2", Long.class)
                             .getResultList())
-                    .isEqualTo(List.of(2L));
-            assertThat(s.createSelectionQuery("select l.card.cardId from Loan l where l.loanId = 2", Long.class)
+                    .isEqualTo(byPath);
+            for (String column : new String[] {"l.card$cardId", "fk(l.card)"}) {
+                assertThat(s.createSelectionQuery(loans + column + " = 2", Long.class)
+                                .getResultList())
+                        .as(column)
+                        .isEqualTo(List.of(2L));
+            }
+            assertThat(s.createSelectionQuery("select l.card$cardId from Loan l where l.loanId = 2", Long.class)
                             .getSingleResult())
                     .isEqualTo(2L);
         });

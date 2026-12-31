@@ -30,8 +30,9 @@ class OverriddenServiceTest extends Behavior {
     @Autowired
     private ApplicationContext application;
 
-    @Autowired
-    private ObjectMapper mapper;
+    /** The application's; Boot 4 has none of Jackson 2, and a plain one makes the same DTOs. */
+    @Autowired(required = false)
+    private ObjectMapper mapper = new ObjectMapper();
 
     private long writer;
 

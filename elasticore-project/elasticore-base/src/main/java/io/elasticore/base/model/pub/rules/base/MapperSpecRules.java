@@ -155,6 +155,12 @@ public class MapperSpecRules implements CodeRules {
             return;
         }
 
+        if (!c.compatible() && !childField.isEmpty()) {
+            String[] read = HiddenReference.searched(e, entityFieldNm, childField);
+            entityFieldNm = literal(c, read[0]);
+            childField = literal(c, read[1]);
+        }
+
         // Clean output only, as the search DTO declares it: the 2.x
         // publisher reads isnull as an equality.
         if (SearchDtoBaseRules.isNullCheck(condition) && !c.compatible()) {
@@ -432,6 +438,11 @@ public class MapperSpecRules implements CodeRules {
         }
     }
 
+    /** The name as a text of the language has it: Kotlin reads a $ in one. */
+    private static String literal(SourceCode c, String name) {
+        return RuleText.inLiteral(name, c.syntax() == Syntax.KOTLIN);
+    }
+
     /** What a condition reads: the path from the row, or the member of a list on the way. */
     private static Object at(SourceCode c, EntitySpec e, String entityFieldNm, String childField, String type) {
         if (!childField.isEmpty() && askedByMembers(c) && throughAList(e, entityFieldNm, childField)) {
@@ -623,7 +634,9 @@ public class MapperSpecRules implements CodeRules {
         Syntax syntax = c.syntax();
         for (SearchFlags.Flag flag : SearchFlags.of(e)) {
             String[] at = SearchFlags.entityPath(e, flag.field);
-            String child = at[1] == null ? "" : at[1];
+            at = HiddenReference.searched(e, at[0], at[1] == null ? "" : at[1]);
+            at[0] = literal(c, at[0]);
+            String child = literal(c, at[1]);
             String type = flag.asksTruth() ? "Boolean" : flag.asksEmpty() ? "Collection<*>" : flag.field.typeName();
             Object path = at(c, e, at[0], child, type);
             String nm = flag.property;

@@ -133,6 +133,43 @@ public final class HiddenReference {
     }
 
     /**
+     * Where a search reads the key of a row that may be hidden (@ref(card.cardId)): the holder's own attribute of that
+     * column, card$cardId, or the field @joinBy names. Hibernate 7.4 (Spring Boot 4.2) reads card.cardId from the row
+     * of the card, and finds no holder of a hidden one. Any other path is as given.
+     *
+     * @return the attribute of the entity, and the path from there: empty for the attribute itself
+     */
+    static String[] searched(EntitySpec e, String field, String child) {
+        String[] asGiven = {field, child};
+        if (child == null || child.isEmpty()) return asGiven;
+        FieldSpec f = null;
+        for (FieldSpec one : e.allFields()) if (field.equals(one.name())) f = one;
+        if (f == null) return asGiven;
+        // A value object is a reference to an entity too, as the spec says it.
+        for (ValuePart part : e.allValueParts(f.coreItemType())) {
+            if (!child.startsWith(part.path + ".")) continue;
+            String rest = child.substring(part.path.length() + 1);
+            for (Map.Entry<String, FieldSpec> key : keysIn(e, part).entrySet()) {
+                if (isAt(key.getValue(), rest)) return new String[] {field, key.getKey()};
+            }
+        }
+        if (!f.isEntityRef()) return asGiven;
+        for (FieldSpec key : keysOf(e, f)) if (isAt(key, child)) return new String[] {attribute(f, key), ""};
+        for (FieldSpec own : e.allFields()) {
+            FieldSpec to = heldBy(e, own);
+            if (to == null || !to.name().equals(field)) continue;
+            List<FieldSpec> key = MembersByKey.keyOf(e, f.coreItemType());
+            if (isAt(key.get(0), child)) return new String[] {own.name(), ""};
+        }
+        return asGiven;
+    }
+
+    /** Whether the path leads to the key: cardId, or seat.kind for seat$kind. */
+    private static boolean isAt(FieldSpec key, String path) {
+        return key.name().replace(MARK, ".").equals(path);
+    }
+
+    /**
      * Whether NOT NULL is said by the column of the key and not by the reference: Hibernate does not find a row whose
      * required reference names a hidden one.
      */

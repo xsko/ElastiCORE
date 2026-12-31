@@ -1,11 +1,12 @@
 package io.elasticore.springboot3.mask;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
@@ -27,9 +28,22 @@ public class ConverterModules implements BeanPostProcessor {
     }
 
     private void addTo(HttpMessageConverter<?> converter) {
-        if (converter instanceof FormHttpMessageConverter form)
-            form.getPartConverters().forEach(this::addTo);
+        for (Object part : parts(converter)) {
+            if (part instanceof HttpMessageConverter<?> inside) addTo(inside);
+        }
         MaskJackson.addTo(converter);
+    }
+
+    /**
+     * The converters a multipart converter writes its parts with; none for another. Asked by the method's name: up to
+     * Spring Framework 7.0 FormHttpMessageConverter has it, from 7.1 MultipartHttpMessageConverter, and a call written
+     * for the one does not run with the other.
+     */
+    private static List<?> parts(HttpMessageConverter<?> converter) {
+        Method method = ReflectionUtils.findMethod(converter.getClass(), "getPartConverters");
+        if (method == null) return List.of();
+        ReflectionUtils.makeAccessible(method);
+        return ReflectionUtils.invokeMethod(method, converter) instanceof List<?> parts ? parts : List.of();
     }
 
     /**

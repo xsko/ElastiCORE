@@ -169,6 +169,30 @@ test {
     dependsOn koreanServerTest
 }
 
+// The library is compiled against Spring Boot 4.0, and an application brings the version of its own: a method Spring
+// has taken away since is found only by running on that version (issue 614). The same test classes, on the newest one.
+def newestBoot = '4.2.1'
+configurations {
+    newestBootTestRuntimeClasspath {
+        canBeConsumed = false
+        canBeResolved = true
+        extendsFrom testRuntimeClasspath
+        def asked = configurations.testRuntimeClasspath.attributes
+        asked.keySet().each { key -> attributes.attribute(key, asked.getAttribute(key)) }
+    }
+}
+dependencies {
+    newestBootTestRuntimeClasspath platform("org.springframework.boot:spring-boot-dependencies:$newestBoot")
+}
+def newestBootTest = tasks.register('newestBootTest', Test) {
+    description = "Runs this module's tests on Spring Boot $newestBoot."
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.output + sourceSets.main.output + configurations.newestBootTestRuntimeClasspath
+    filter { excludeTestsMatching '*OnAKoreanServerTest' }
+}
+check.dependsOn newestBootTest
+
 publishing {
     publications {
         mavenJava(MavenPublication) {

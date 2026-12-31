@@ -640,7 +640,8 @@ config:
 ## 3-1. Spring Boot 4 (ElastiCORE 3.0)
 
 ElastiCORE **3.0**은 Spring Boot 3과 4 둘 다 지원합니다. 2.2는 Spring Boot 3만 지원합니다.
-확인한 버전: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1.
+확인한 버전: Spring Boot 4.0.10, Hibernate 7.2, Spring Data JPA 4.0, Jackson 3.1. 런타임 라이브러리의 테스트와
+생성된 애플리케이션(Java, layered, JPA)의 테스트는 Spring Boot 4.2.1(Hibernate 7.4)에서도 돕니다. 3.1.0-rc6 은 Spring Boot 4.2 에서 시작되지 않습니다: 그 뒤 버전을 쓰십시오.
 
 > **Spring Boot 3 의 Spring Framework.** `elasticore-springboot3` 은 마지막 Boot 3 릴리스인 Spring Boot 3.5.16, 곧
 > Spring Framework 6.2.19 로 빌드합니다. 6.2.19 이후의 6.2 릴리스는 Spring 의 상용 지원으로만 나옵니다. 6.2.19 에 보고된
@@ -1511,7 +1512,9 @@ config:
 - ddd 와 hexagonal 의 API 는 값 객체를 그대로 담습니다. 걸러지는 카드는 응답에 키 없이 `"keeper": null` 로 나오고, keeper 없이 값 객체를 보낸 수정은 키를 남깁니다.
   클라이언트는 걸러지는 카드와 카드가 없는 경우를 구별할 수 없으므로, `null` 을 보내서 걸러지는 카드를 뗄 수 없습니다. 다른 카드로 바꿀 수는 있습니다. 보이는 카드는 전처럼 `null` 로 뗍니다.
   직접 작성한 코드에서 `place.withStreet("...")` 는 키를 남깁니다. 생성자로 새로 만든 값 객체에는 키가 없어서 카드 없이 저장됩니다.
-- `card$cardId` 는 API, 테이블, 클라이언트, 쿼리 클래스 어디에도 나오지 않습니다. JPQL 에서는 `l.card.cardId` 를 씁니다. 걸러지는 카드의 키도 알 수 있습니다.
+- `card$cardId` 는 API, 테이블, 클라이언트, 쿼리 클래스 어디에도 나오지 않습니다. `@ref(card.cardId)` 검색은 이 필드를 읽습니다.
+- 직접 쓰는 JPQL 에서 걸러지는 카드는 `fk(l.card) = :id` 로 찾고, 키는 `l.card$cardId` 로 조회합니다. `l.card.cardId` 로는 Spring Boot 4.1 까지만 알 수 있습니다:
+  Hibernate 7.4(Spring Boot 4.2)는 이 경로를 카드의 행에서 읽으므로 걸러지는 카드는 나오지 않습니다.
 
 ## 7. apiPath 설정
 

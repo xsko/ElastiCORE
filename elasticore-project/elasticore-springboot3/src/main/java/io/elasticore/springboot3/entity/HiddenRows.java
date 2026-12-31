@@ -7,6 +7,7 @@ import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.FlushModeType;
 import jakarta.persistence.Query;
 import jakarta.persistence.metamodel.Attribute;
+import jakarta.persistence.metamodel.IdentifiableType;
 import jakarta.persistence.metamodel.ManagedType;
 import jakarta.persistence.metamodel.PluralAttribute;
 import jakarta.persistence.metamodel.SingularAttribute;
@@ -20,9 +21,14 @@ import java.util.function.Function;
 import org.hibernate.Hibernate;
 import org.hibernate.ObjectNotFoundException;
 import org.hibernate.engine.spi.SessionImplementor;
+import org.hibernate.persister.entity.EntityPersister;
 import org.hibernate.proxy.HibernateProxy;
+import org.hibernate.type.CollectionType;
+import org.hibernate.type.CompositeType;
+import org.hibernate.type.EntityType;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.PropertyAccessorFactory;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 
 /**
@@ -247,34 +253,71 @@ public final class HiddenRows {
                 code, type.getSimpleName() + " " + id + " does not exist", String.valueOf(id));
     }
 
-    /** The query of the path from an entity: a list of values on the way is joined. */
-    private static String selected(EntityManager em, Class<?> entity, String path) {
-        ManagedType<?> type = em.getMetamodel().managedType(entity);
+    /**
+     * The query that counts the row where the path from it has the value: a list of values on the way is joined. The key
+     * of a reference is asked of the reference's own column. Hibernate 7.4 reads card.cardId from the card's row, and
+     * finds none where that is hidden.
+     */
+    private static String asked(SessionImplementor session, Class<?> entity, String path, Object value) {
+        ManagedType<?> type = session.getMetamodel().managedType(entity);
+        org.hibernate.type.Type mapped = null;
         String from = entity.getName() + " r";
         String way = "r";
+        String asked = "r";
         for (String name : path.split("\\.", -1)) {
             Attribute<?, ?> at = type == null ? null : type.getAttribute(name);
+            boolean column = isKeyByColumn(mapped, type, at, value);
+            mapped = way.equals("r")
+                    ? typeOf(session.getFactory().getMappingMetamodel().getEntityDescriptor(entity), name)
+                    : partOf(mapped, name);
+            asked = column ? "fk(" + way + ")" : way + "." + name;
             way += "." + name;
             Type<?> next = at instanceof SingularAttribute<?, ?> one ? one.getType() : null;
             if (at instanceof PluralAttribute<?, ?, ?> many) {
                 from += " join " + way + " e";
                 way = "e";
+                asked = way;
                 next = many.getElementType();
+                if (mapped instanceof CollectionType list) mapped = list.getElementType(session.getFactory());
             }
             type = next instanceof ManagedType<?> inner ? inner : null;
         }
-        return "select " + way + " from " + from;
+        return "select count(r) from " + from + " where r = :row and " + asked + " = :value";
+    }
+
+    /** Whether the attribute is the whole key of the row a reference names by it: the reference's column has it then. */
+    private static boolean isKeyByColumn(
+            org.hibernate.type.Type reference, ManagedType<?> type, Attribute<?, ?> at, Object value) {
+        return reference instanceof EntityType named
+                && named.isReferenceToPrimaryKey()
+                && type instanceof IdentifiableType<?> row
+                && row.hasSingleIdAttribute()
+                && at instanceof SingularAttribute<?, ?> id
+                && id.isId()
+                && id.getPersistentAttributeType() == Attribute.PersistentAttributeType.BASIC
+                && ClassUtils.isAssignableValue(id.getJavaType(), value);
+    }
+
+    private static org.hibernate.type.Type typeOf(EntityPersister entity, String name) {
+        int at = List.of(entity.getPropertyNames()).indexOf(name);
+        // The key of the row itself is no property.
+        return at < 0 ? null : entity.getPropertyTypes()[at];
+    }
+
+    private static org.hibernate.type.Type partOf(org.hibernate.type.Type value, String name) {
+        return value instanceof CompositeType parts ? parts.getSubtypes()[parts.getPropertyIndex(name)] : null;
     }
 
     /** Read from the column: a reference Hibernate has loaded as none does not know its key any more. */
     private static boolean stored(EntityManager em, Object row, String path, Object value) {
         SessionImplementor session = value == null ? null : em.unwrap(SessionImplementor.class);
         if (session == null || session.getPersistenceContext().getEntry(Hibernate.unproxy(row)) == null) return false;
-        return em.createQuery(selected(em, Hibernate.getClass(row), path) + " where r = :row")
+        Object rows = em.createQuery(asked(session, Hibernate.getClass(row), path, value))
                 .setParameter("row", row)
+                .setParameter("value", value)
                 // The row is half changed: it is not written to be asked.
                 .setFlushMode(FlushModeType.COMMIT)
-                .getResultList()
-                .contains(value);
+                .getSingleResult();
+        return ((Number) rows).longValue() > 0;
     }
 }

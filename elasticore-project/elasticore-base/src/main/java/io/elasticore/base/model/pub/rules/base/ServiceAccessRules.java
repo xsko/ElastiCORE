@@ -297,11 +297,14 @@ public class ServiceAccessRules implements CodeRules {
      */
     @Rule(value = "access-dto-nested", target = "dto", order = 0)
     void nested(EntitySpec e, FieldSpec f) {
+        // A key DTO holds the key alone: no row is carried by it, or left out of it (issue 615).
+        boolean keyOnly = e.keyDtoClassName() != null && !ctx(e).compatible();
         if (nestedIsVisible(e, f)) {
-            noteCarriedRow(e, f);
+            if (!keyOnly) noteCarriedRow(e, f);
             return;
         }
         ctx(e).removeField(f);
+        if (keyOnly) return;
         // Under public, a row the default would carry says which setting keeps it out.
         String level = nestedReadLevel(e, f);
         String hint = !readersCarry(e) && readImplies(e.readLevelOf(holderOf(e)), level)

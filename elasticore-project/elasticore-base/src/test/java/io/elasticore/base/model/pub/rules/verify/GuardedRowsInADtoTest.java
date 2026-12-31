@@ -22,6 +22,34 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 public class GuardedRowsInADtoTest {
 
+    /**
+     * A key DTO holds the key alone: no row was left out of it, so nothing is said of one (issue 615). The DTO that
+     * would carry the row still says so.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "layered, java, jpa", "ddd, java, jpa", "hexagonal, java, jpa", "layered, kotlin, jpa",
+        "hexagonal, kotlin, jpa", "layered, java, mybatis", "hexagonal, java, mybatis", "layered, java, mongo"
+    })
+    void aKeyDtoSaysNothingOfTheRows(String architecture, String language, String mode) throws Exception {
+        String entities = "entity:\n  Member:\n    meta: entity @root @expose @owner(memberId) @access(read=owner)\n"
+                + "    fields:\n      memberId: long @id @sequence\n      nickname: string(20)!\n"
+                + "  Post:\n    meta: entity @root @expose @access(read=public)\n    fields:\n"
+                + "      postId: long @id @sequence\n      author: Member @ManyToOne\n      title: string(200)!\n";
+        String said = "Post.author is left out";
+        String declared = entities + "dto:\n  PostDTO:\n    meta: dto @template(Post)\n";
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", declared)) {
+            String key = p.file("PostKeyDTO");
+            assertTrue(key.contains("postId") && !key.contains("author"), key);
+            assertFalse(p.file("PostDTO").contains("MemberDTO"), p.file("PostDTO"));
+            assertFalse(p.log.contains(said), p.log);
+        }
+        String carried = entities.replace("Post:\n    meta: entity", "Post:\n    meta: entity @dto");
+        try (GeneratedProject p = GeneratedProject.ok(architecture, language, mode, "", carried)) {
+            if ("layered".equals(architecture)) assertTrue(p.log.contains(said), p.log);
+        }
+    }
+
     /** A public product with a manager's reports, anyone's notes and its own parts, some of them guarded. */
     private static String shop(String productRead) {
         return String.join(

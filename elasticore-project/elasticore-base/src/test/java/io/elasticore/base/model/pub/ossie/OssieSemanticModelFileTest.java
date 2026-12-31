@@ -96,7 +96,7 @@ public class OssieSemanticModelFileTest {
         List<String> said = new ArrayList<String>();
         BlueprintLoader loader = BlueprintLoader.load(blueprint.toString());
         String yaml = OssieSemanticModelExporter.preview(
-                new ArrayList<ECoreModelContext>(loader.contexts().values()), false, said);
+                new ArrayList<ECoreModelContext>(loader.contexts().values()), false, said, said);
         assertTrue(yaml.contains("- name: Card\n") && !yaml.contains("row_filter"), yaml);
         String why = " on its class is Hibernate's, and the code over MongoDB reads every row - it is not exported.";
         assertEquals(

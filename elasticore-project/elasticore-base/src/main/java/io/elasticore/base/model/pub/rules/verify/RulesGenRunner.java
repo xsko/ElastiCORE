@@ -1615,7 +1615,7 @@ public final class RulesGenRunner {
 
     /**
      * The Ossie semantic model for elcoreValidate, where the project asked for it: what the export says of the model
-     * is a DSL warning like the others, and the file a generated file that is up to date or not. Not from a model
+     * is a DSL warning like the others - a note where it only does what the model asks - and the file a generated file that is up to date or not. Not from a model
      * the run refused, whose document is of the part that could be read; nor where the file holds the domains of a
      * module this run was not told about, as the build leaves it alone.
      */
@@ -1631,7 +1631,8 @@ public final class RulesGenRunner {
                 new ArrayList<io.elasticore.base.ECoreModelContext>(
                         loader.contexts().values()),
                 runner.v3 || runner.kotlin,
-                said);
+                said,
+                runner.notes);
         for (String warning : said) io.elasticore.base.util.ConsoleLog.storeLog("DSL_WARN", warning);
         if (text != null
                 && runner.succeeded()

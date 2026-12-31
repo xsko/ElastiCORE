@@ -12,6 +12,7 @@ import io.elasticore.base.model.entity.EntityModels;
 import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.enums.EnumConstant;
 import io.elasticore.base.model.enums.EnumModel;
+import io.elasticore.base.model.loader.DslLocations;
 import io.elasticore.base.model.pub.rules.ClassLines;
 import io.elasticore.base.model.pub.rules.EntityTable;
 import io.elasticore.base.model.pub.rules.EnumLabelColumns;
@@ -129,6 +130,8 @@ public final class OssieSemanticModelExporter {
 
     /** What the export says of the model, in its order: printed with the file, counted by elcoreValidate. */
     private final List<String> warnings = new ArrayList<String>();
+    /** What the export leaves out because the model asks for it: said, and never counted - there is nothing to correct. */
+    private final List<String> notes = new ArrayList<String>();
 
     /** Whether the domain being read keeps an enumeration without a code by its name: JPA alone has an ordinal. */
     private boolean byName;
@@ -207,14 +210,17 @@ public final class OssieSemanticModelExporter {
 
     private void printWarnings() {
         for (String warning : warnings) ConsoleLog.printDslWarn(warning);
+        for (String note : notes) ConsoleLog.printNote(DslLocations.located(note));
     }
 
     /**
      * What export would write, without writing it; null when it would fail.
      *
      * @param warnings takes what the export says of the model
+     * @param notes takes what it leaves out because the model asks for it (@sensitive, @writeonly ...)
      */
-    public static String preview(List<ECoreModelContext> contexts, boolean threeZero, List<String> warnings) {
+    public static String preview(
+            List<ECoreModelContext> contexts, boolean threeZero, List<String> warnings, List<String> notes) {
         OssieSemanticModelExporter exporter = new OssieSemanticModelExporter(threeZero);
         String text = null;
         try {
@@ -224,6 +230,7 @@ public final class OssieSemanticModelExporter {
             exporter.warn("[ossie] semantic model export failed: " + e);
         }
         warnings.addAll(exporter.warnings);
+        for (String note : exporter.notes) notes.add(DslLocations.located(note));
         return text;
     }
 
@@ -1013,7 +1020,9 @@ public final class OssieSemanticModelExporter {
                 out.add(key);
                 continue;
             }
-            warn("[ossie] " + entity.getIdentity().getName() + ": the " + kind + " key [" + join(key, ", ")
+            // A dataset without its primary key is worth a look; a unique key goes with the column the model hides.
+            List<String> said = "primary".equals(kind) ? warnings : notes;
+            said.add("[ossie] " + entity.getIdentity().getName() + ": the " + kind + " key [" + join(key, ", ")
                     + "] is not exported - it holds " + hidden + ", a column the export leaves out"
                     + " (omitted_columns).");
         }
@@ -1184,9 +1193,10 @@ public final class OssieSemanticModelExporter {
 
         for (int i = 0; i < keys.size(); i++) {
             String by = leftOutBy(fromColumns.get(i), leftOut);
+            List<String> said = by == null ? warnings : notes;
             if (by == null) by = keyLeftOutBy(target, keys.get(i));
             if (by == null) continue;
-            warn("[ossie] " + from.getIdentity().getName() + "." + f.getName() + " joins on " + fromColumns.get(i)
+            said.add("[ossie] " + from.getIdentity().getName() + "." + f.getName() + " joins on " + fromColumns.get(i)
                     + ", which is " + by + " - the relationship is not exported.");
             return null;
         }
