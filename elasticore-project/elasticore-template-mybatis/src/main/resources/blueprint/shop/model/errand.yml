@@ -16,6 +16,16 @@ entity:
       name:     string(50)! @search(eq)
       urgency:  Urgency @search(eq)
 
+dto:
+  StintDTO:
+    meta: dto -- a row of a table the project made itself, read by the port below
+    fields:
+      stintId:   long
+      workDay:   date
+      startedAt: datetime
+      endedAt:   timestamp
+      seenAt:    timestamp
+
 port:
   ErrandDb:
     meta: dbms
@@ -48,3 +58,12 @@ port:
           urgency: Urgency
         return: List<long>
         query: SELECT id FROM own_errand WHERE urgency = :urgency
+      stints:
+        return: List<StintDTO>
+        query: SELECT stint_id, work_day, started_at, ended_at, seen_at FROM own_stint ORDER BY stint_id
+      stintRows:
+        return: List<Map<String,Object>>
+        query: SELECT stint_id, work_day, started_at, ended_at, seen_at FROM own_stint ORDER BY stint_id
+      lastSeen:
+        return: timestamp
+        query: SELECT MAX(seen_at) FROM own_stint

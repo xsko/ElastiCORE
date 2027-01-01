@@ -171,6 +171,48 @@ public abstract class ShopApi {
         }
     }
 
+    /** A date and a time a port reads: each database's driver answers a moment as a class of its own, or as none. */
+    @Test
+    public void aPortReadsTheDatesOfEveryDatabase() {
+        String database = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>)
+                c -> c.getMetaData().getDatabaseProductName());
+        boolean oracle = "Oracle".equals(database);
+        boolean sqlServer = database.startsWith("Microsoft");
+        String moment = sqlServer ? "DATETIMEOFFSET" : "TIMESTAMP WITH TIME ZONE";
+        jdbc.execute("CREATE TABLE own_stint (stint_id INTEGER, work_day DATE, started_at "
+                + (sqlServer ? "DATETIME2" : "TIMESTAMP") + ", ended_at " + moment + ", seen_at "
+                + (oracle ? "TIMESTAMP WITH LOCAL TIME ZONE" : moment) + ")");
+        try {
+            var day = java.time.LocalDate.of(2026, 10, 3);
+            var started = java.time.LocalDateTime.of(2026, 10, 3, 14, 5, 6);
+            var ended = java.time.OffsetDateTime.parse("2026-10-03T19:20:30-05:00");
+            jdbc.update(
+                    "INSERT INTO own_stint (stint_id, work_day, started_at, ended_at, seen_at) VALUES (?, ?, ?, ?, ?)",
+                    1,
+                    java.sql.Date.valueOf(day),
+                    java.sql.Timestamp.valueOf(started),
+                    ended,
+                    ended);
+            jdbc.update("INSERT INTO own_stint (stint_id) VALUES (2)");
+
+            var stints = errands.stints();
+            assertEquals(2, stints.size());
+            assertEquals(day, stints.get(0).getWorkDay());
+            assertEquals(started, stints.get(0).getStartedAt());
+            assertEquals(ended.toInstant(), stints.get(0).getEndedAt());
+            assertEquals(ended.toInstant(), stints.get(0).getSeenAt());
+            assertEquals(null, stints.get(1).getEndedAt());
+            assertEquals(ended.toInstant(), errands.lastSeen());
+
+            var row = errands.stintRows().get(0);
+            for (String name : List.of("workDay", "startedAt", "endedAt", "seenAt")) {
+                assertFalse(row.get(name).getClass().getName().startsWith("oracle."), name + ": " + row.get(name).getClass());
+            }
+        } finally {
+            jdbc.execute("DROP TABLE own_stint");
+        }
+    }
+
     // ---- @deleted -------------------------------------------------------------
 
     @Test

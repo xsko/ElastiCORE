@@ -19,7 +19,7 @@ entity:
       productId:   long @id @sequence
       name:        string(30)! @search(like)
       description: string(3000)!
-      category:    Category @ManyToOne @onDelete(restrict)   # -> categoryId; 상품이 남은 분류는 지울 수 없음
+      category:    Category @ManyToOne @onDelete(restrict) @fetchjoin   # -> categoryId; 상품이 남은 분류는 지울 수 없음; 검색이 분류를 함께 읽음
       discontinuedAt: timestamp @deleted       # taken off the catalog: kept, since items and orders still name it
 
   Item:
