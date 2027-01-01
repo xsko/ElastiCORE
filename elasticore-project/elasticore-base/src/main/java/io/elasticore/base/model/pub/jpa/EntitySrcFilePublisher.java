@@ -1235,7 +1235,9 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
                         commaTxt = ",";
 
                     String newName = embPrefix + "_" + StringUtils.camelToSnake(ef.getName());
-                    paragraph.add(" %s @AttributeOverride(name = \"%s\", column = @Column(name = \"%s\"))", commaTxt, ef.getName(), newName);
+                    paragraph.add(
+                            " %s @AttributeOverride(name = \"%s\", column = @Column(%s))",
+                            commaTxt, ef.getName(), embeddedColumn(ef, newName));
 
                     isFirst = false;
                 }
@@ -1414,14 +1416,6 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
      * @param paragraph
      */
     private void setFieldColumnAnnotation(Entity entity, Field field, CodeTemplate.Paragraph paragraph) {
-
-
-        List<String> list = new ArrayList<>();
-        List<String> list4Enum = new ArrayList<>(); // for Enumeration
-
-
-        String dbColumnName = field.getDbColumnName();
-
         String formulaVal = field.getAnnotationValue(EntityAnnotation.FORMULA);
 
         // A formula is not a column. Hibernate reads @Column first and then
@@ -1431,6 +1425,34 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
             paragraph.add("@Formula(%s)", StringUtils.quoteString(formulaVal));
             return;
         }
+
+        List<String> column = columnAttributes(field);
+        if (column.size() > 0) paragraph.add("@Column(" + String.join(", ", column) + ")");
+    }
+
+    /**
+     * What the override of a prefixed value's field says of its column. An @AttributeOverride replaces the whole @Column,
+     * so with env.yml table.fullEmbeddedColumns the rest of it is repeated; without, the name alone, as 2.x always did.
+     * Never nullable = false: it would refuse a row that has no such value.
+     */
+    private String embeddedColumn(Field field, String name) {
+        List<String> said = new ArrayList<>();
+        said.add("name = \"" + name + "\"");
+        if ("true".equals(this.model.getConfig("table.fullEmbeddedColumns", "false"))
+                && !StringUtils.hasValue(field.getAnnotationValue(EntityAnnotation.FORMULA))
+                && this.findEntityByField(field) == null) {
+            for (String each : columnAttributes(field)) {
+                if (!each.startsWith("name = ") && !each.startsWith("nullable = ")) said.add(each);
+            }
+        }
+        return String.join(", ", said);
+    }
+
+    /** The attributes of a field's @Column, in the order 2.x writes them; none where it writes no @Column. */
+    private List<String> columnAttributes(Field field) {
+        List<String> list = new ArrayList<>();
+        List<String> list4Enum = new ArrayList<>(); // for Enumeration
+        String dbColumnName = field.getDbColumnName();
 
         if (dbColumnName != null) {
             list.add("name = \"" + dbColumnName + "\"");
@@ -1539,15 +1561,7 @@ public class EntitySrcFilePublisher extends SrcFilePublisher {
             list.add("updatable = false");
         }
 
-
-        //if (list.size() > 0 && !isEnumerationType(field)) {
-        if (list.size() > 0) {
-            String txt = "@Column(" + String.join(", ", list) + ")";
-            paragraph.add(txt);
-        } else if (list4Enum.size() > 0) {
-            String txt = "@Column(" + String.join(", ", list4Enum) + ")";
-            paragraph.add(txt);
-        }
+        return list.size() > 0 ? list : list4Enum;
     }
 
     /**

@@ -123,8 +123,9 @@ if (naming) {
 dependencyManagement {
 	imports {
 		if (boot == '4') mavenBom('org.springframework.boot:spring-boot-dependencies:4.2.1') {
-			// Testcontainers 2 calls its modules otherwise; the tests are the same on both.
-			bomProperty 'testcontainers.version', '1.21.3'
+			// Testcontainers 2 calls its modules otherwise; the tests are the same on both. Spring Boot 3.5's version: the
+			// one before it does not find the Docker of the CI runners.
+			bomProperty 'testcontainers.version', '1.21.4'
 		}
 		else mavenBom('org.springframework.boot:spring-boot-dependencies:3.5.16') {
 			// The patch releases the other samples take, with the reasons (elasticore-template-ddd-mybatis).

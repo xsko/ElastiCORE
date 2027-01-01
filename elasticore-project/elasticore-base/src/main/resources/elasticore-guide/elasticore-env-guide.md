@@ -261,6 +261,7 @@ config:
   table:
     prefix: "tbl_"        # table name prefix (@Table(name="tbl_xxx"))
     autoJoin: true         # automatic JOIN FETCH (default: false)
+    fullEmbeddedColumns: true   # 2.x output: @Embedded(prefix) keeps each column's type (default: false) - Since: 3.1.0
   tableSchema: "schema_a"   # DB schema (@Table(schema="schema_a")) - Since: 2.1.260409
 ```
 
@@ -269,6 +270,9 @@ config:
 - `autoJoin`:
   - `true`: applies JOIN FETCH to every entity reference field in a paged search (`findBySearch`) (prevents N+1)
   - `false` (default): applies JOIN FETCH only to fields with an explicit `@fetchjoin` annotation
+- `fullEmbeddedColumns`: for the 2.x output only (`elcore`, `output = 'v2'`). There the columns behind `@Embedded(prefix=slr)` are written by
+  name alone, and Hibernate makes a `text` field `varchar(255)`. With `true` the length, the digits and the definition of each field are
+  written too. Columns that exist are not altered: change them with SQL. The 3.0 code always writes them
 
 **`@fetchjoin` vs `autoJoin`:**
 - `@fetchjoin` is set on individual fields

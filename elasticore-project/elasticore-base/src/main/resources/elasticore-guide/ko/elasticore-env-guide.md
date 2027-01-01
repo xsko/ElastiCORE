@@ -261,6 +261,7 @@ config:
   table:
     prefix: "tbl_"        # 테이블명 접두사 (@Table(name="tbl_xxx"))
     autoJoin: true         # 자동 JOIN FETCH (기본값: false)
+    fullEmbeddedColumns: true   # 2.x 출력: @Embedded(prefix) 컬럼의 타입 유지 (기본값: false) - Since: 3.1.0
   tableSchema: "schema_a"   # DB 스키마 지정 (@Table(schema="schema_a")) - Since: 2.1.260409
 ```
 
@@ -269,6 +270,9 @@ config:
 - `autoJoin`:
   - `true`: 모든 엔티티 참조 필드에 대해 페이지 검색(`findBySearch`) 시 JOIN FETCH 자동 적용 (N+1 방지)
   - `false` (기본값): `@fetchjoin` 어노테이션이 명시된 필드에만 JOIN FETCH 적용
+- `fullEmbeddedColumns`: 2.x 출력(`elcore`, `output = 'v2'`)에만 씁니다. 2.x 출력은 `@Embedded(prefix=slr)` 의 컬럼을 이름만 적기 때문에,
+  Hibernate 가 `text` 필드를 `varchar(255)` 로 만듭니다. `true` 로 두면 각 필드의 길이, 정밀도, 컬럼 정의도 함께 적습니다.
+  이미 있는 컬럼은 바뀌지 않으므로 SQL 로 고쳐야 합니다. 3.0 코드는 항상 모두 적습니다
 
 **`@fetchjoin` vs `autoJoin` 관계:**
 - `@fetchjoin`은 필드 단위로 개별 지정하는 방식
