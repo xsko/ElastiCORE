@@ -935,7 +935,8 @@ port:
 
 **Map mapping** (when a `Map` return type is used, `List<Map<String,Object>>`):
 - `snake_case` column names are converted automatically to `camelCase` keys
-- A long text (`CLOB`) is a `String` and long bytes (`BLOB`) are a `byte[]` (Since: 3.1.0; before, the driver's locator)
+- No value is of a class of the driver's: a long text (`CLOB`) is a `String`, long bytes (`BLOB`) are a `byte[]`, and a time with a zone
+  is a class of `java.sql` or `java.time` (Since: 3.1.0)
 - Every column the SQL selects is a key, a NULL one with the value null. Under MyBatis (`mode: mybatis`) this needs the
   MyBatis Spring Boot starter, which applies the runtime library's `PortRowColumns` (Since: 3.0.261112-rc12; before, a NULL
   column was left out of the map there)

@@ -798,12 +798,18 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     /** A row as a map of camel-case column labels to its values. */
     protected Map<String, Object> convertRowToCamelCaseMap(Map<String, Object> row) {
         Map<String, Object> map = new LinkedHashMap<>();
-        row.forEach((label, value) -> map.put(toCamelCase(label), whole(value)));
+        row.forEach((label, value) -> map.put(toCamelCase(label), plain(value)));
         return map;
     }
 
-    /** A long text or long bytes read whole, where the driver or Hibernate answers a locator of it; any other value as it is. */
-    static Object whole(Object value) {
+    /**
+     * A value without a class of the driver's: a long text or long bytes whole where it is a locator, and a moment of SQL
+     * Server's as a Timestamp, as the other databases answer theirs. Any other value as it is.
+     */
+    static Object plain(Object value) {
+        if (value != null && DateTimes.SQL_SERVER.equals(value.getClass().getName())) {
+            return java.sql.Timestamp.from((java.time.Instant) DateTimes.as(value, java.time.Instant.class));
+        }
         try {
             if (value instanceof java.sql.Clob clob) return clob.getSubString(1, Math.toIntExact(clob.length()));
             if (value instanceof java.sql.Blob blob) return blob.getBytes(1, Math.toIntExact(blob.length()));
@@ -945,7 +951,7 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         // A long text or long bytes, which Hibernate answers as the driver's locator: its toString() is no text.
         if ((value instanceof java.sql.Clob && targetType == String.class)
                 || (value instanceof java.sql.Blob && targetType == byte[].class)) {
-            return whole(value);
+            return plain(value);
         }
 
         // Boolean

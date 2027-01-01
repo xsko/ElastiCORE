@@ -217,7 +217,7 @@ public abstract class ShopApi {
 
             var row = errands.stintRows().get(0);
             for (String name : List.of("workDay", "startedAt", "endedAt", "seenAt")) {
-                assertFalse(row.get(name).getClass().getName().startsWith("oracle."), name + ": " + row.get(name).getClass());
+                assertTrue(row.get(name).getClass().getName().startsWith("java."), name + ": " + row.get(name).getClass());
             }
             assertEquals(report, row.get("report"));
             org.junit.jupiter.api.Assertions.assertArrayEquals(photo, (byte[]) row.get("photo"));

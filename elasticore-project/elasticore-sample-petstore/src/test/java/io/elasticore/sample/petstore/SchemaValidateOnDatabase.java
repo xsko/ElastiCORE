@@ -187,8 +187,8 @@ abstract class SchemaValidateOnDatabase {
 
     /** A date, a moment and a long value of SQL of the application's own, each as this database's driver answers it. */
     @Test
-    void aRowOfTheApplicationsOwnSqlIsRead() {
-        nativeRow.isReadAsAPortReadsIt();
+    void aRowOfTheApplicationsOwnSqlIsRead() throws Exception {
+        nativeRow.isReadByAPort();
     }
 
     /** What the build warns of in such a query is what this database refuses. */

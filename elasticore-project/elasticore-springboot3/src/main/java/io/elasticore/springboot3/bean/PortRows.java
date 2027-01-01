@@ -55,7 +55,7 @@ public final class PortRows {
             Map<String, Object> row = read == null ? new LinkedHashMap<String, Object>() : read;
             if (Map.class.isAssignableFrom(type)) {
                 Map<String, Object> map = new LinkedHashMap<String, Object>();
-                row.forEach((label, value) -> map.put(SqlPortGateway.toCamelCase(label), SqlPortGateway.whole(value)));
+                row.forEach((label, value) -> map.put(SqlPortGateway.toCamelCase(label), SqlPortGateway.plain(value)));
                 out.add((O) map);
             } else {
                 out.add(SqlPortGateway.rowToDto(row, type));

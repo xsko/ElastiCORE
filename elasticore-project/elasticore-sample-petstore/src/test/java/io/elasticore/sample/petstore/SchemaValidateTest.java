@@ -104,8 +104,8 @@ class SchemaValidateTest {
 
     /** A date, a moment and a long value of SQL of the application's own. */
     @Test
-    void aRowOfTheApplicationsOwnSqlIsRead() {
-        nativeRow.isReadAsAPortReadsIt();
+    void aRowOfTheApplicationsOwnSqlIsRead() throws Exception {
+        nativeRow.isReadByAPort();
     }
 
     /** CHECK, UNIQUE and FOREIGN KEY each answered as their kind (issue 167). */
