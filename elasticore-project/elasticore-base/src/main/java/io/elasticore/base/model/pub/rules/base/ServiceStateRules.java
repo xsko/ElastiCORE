@@ -412,12 +412,17 @@ public class ServiceStateRules implements CodeRules {
         if (kt) {
             m.append(String.format(
                     "    %sopen fun %s(%s: %s): %s? {%n", store.mongo ? "public " : "", command, id, pkType, dto));
+            // Who may give it to no row is told so before it is said whether this one is there.
+            if (ServiceAccessRules.guarded(e))
+                m.append(String.format("        ACCESS.require(currentUser, \"%s\")%n", command));
             m.append(String.format("        val entity = %s%n", loaded))
                     .append(String.format(
                             "                .orElseThrow { %s(\"%s \" + %s + \" not found\") }%n",
                             store.notFound, e.getName(), id));
         } else {
             m.append(String.format("    public %s %s(%s %s) {%n", dto, command, pkType, id));
+            if (ServiceAccessRules.guarded(e))
+                m.append(String.format("        ACCESS.require(currentUser, \"%s\");%n", command));
             m.append(String.format("        %s entity = %s%n", e.getName(), loaded))
                     .append(String.format(
                             "                .orElseThrow(() -> new %s(\"%s \" + %s + \" not found\"));%n",

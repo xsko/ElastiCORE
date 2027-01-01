@@ -1048,10 +1048,16 @@ public class MapperBaseRules implements CodeRules {
                     String call = code.compatible() || SpecFactory.domainModel() || owning == null
                             ? null
                             : existing(code, e, owning);
+                    // The row's own key says which row it is: by the relation's only where the row has none yet.
+                    String unless = code.compatible() || owning == null || !owning.hasDslAny("id", "pk")
+                            ? ""
+                            : String.format(
+                                    "if(%s == %s) ",
+                                    code.syntax().getter("to", owningField), owning.hasDsl("primitive") ? "0" : "null");
                     for (String block : new String[]{REV_TAIL, REV_TAIL_EM}) {
                         code.line(
                                 block,
-                                "        %s",
+                                "        " + unless + "%s",
                                 code.syntax()
                                         .statement(String.format(
                                                 "setVal(%s, %s, isSkipNull%s)",

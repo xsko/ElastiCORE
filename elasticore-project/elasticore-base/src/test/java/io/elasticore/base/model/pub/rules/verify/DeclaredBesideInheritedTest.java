@@ -434,7 +434,9 @@ class DeclaredBesideInheritedTest {
                 assertFalse(p.log.contains("shows a value giver leaves out"), p.log);
                 return;
             }
-            for (String own : new String[] {"giverNo", "takerNo", "agentTitle"}) {
+            // Any value of a row whose relation is not answered is not answered, as its key is.
+            assertTrue(p.annotations("SaleDTO", "agentTitle").contains(IN), p.file("SaleDTO"));
+            for (String own : new String[] {"giverNo", "takerNo"}) {
                 String said = p.annotations("SaleDTO", own).toString();
                 assertTrue(
                         !said.contains("JsonProperty") && !said.contains("JsonView") && !said.contains("Ignore"),

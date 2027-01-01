@@ -2610,11 +2610,11 @@ Ticket:
 | 상황 | 결과 |
 |---|---|
 | 로그인 안 함 + `user`/`owner`/`admin` | 401 `Sign in first` |
-| 권한 없음 | 403 |
-| `owner` 조회·수정·삭제·명령에서 남의 행 | 404 (존재 자체를 알리지 않음) |
+| 권한 없음 | 403 - 행을 읽기 전에 확인하므로 행이 있든 없든 같음 |
+| `owner` 조회·수정·삭제·명령에서 남의 행 | 404 (존재 자체를 알리지 않음). 없는 행을 삭제해도 404 |
 | `owner` 검색 | 소유자 필드 **동등 조건**(`=`)을 검색에 덧붙임 - 내 것만 나옴 (필드의 `@search` 방식과 무관) |
-| `create` | 소유자 필드를 로그인 ID 로 덮어씀 - 방문자가 보낸 값도 지움 (관리자는 요청 값 그대로). 소유자가 기본키이고 자동 생성이 아니면 기본키를 로그인 ID 로. 소유자 필드가 `@readonly`·`@noinput` 이면(요청이 보낼 수 없는 값) 관리자를 포함해 로그인한 사람이 소유자 - `runAsSystem` 안에서는 손대지 않음 |
-| `update` | 소유자 필드와 `@access(admin)` 필드는 **행의 현재 값** 으로 (보낸 값 무시, `@dynamicupdate(false)` 에서도 지워지지 않음). `@readonly` 소유자는 관리자의 수정에서도 그대로 |
+| `create` | 소유자 필드를 로그인 ID 로 덮어씀 - 방문자가 보낸 값도, 그 필드에 `@joinBy` 로 걸린 관계의 키도 지움 (관리자는 요청 값 그대로). 소유자가 기본키이고 자동 생성이 아니면 기본키를 로그인 ID 로. 소유자 필드가 `@readonly`·`@noinput` 이면(요청이 보낼 수 없는 값) 관리자를 포함해 로그인한 사람이 소유자 - `runAsSystem` 안에서는 손대지 않음 |
+| `update` | 소유자 필드와 `@access(admin)` 필드는 **행의 현재 값** 으로 (보낸 값은 그 필드에 걸린 관계의 키로 보내도 무시, `@dynamicupdate(false)` 에서도 지워지지 않음). `@readonly` 소유자는 관리자의 수정에서도 그대로 |
 | `owner` 의 `findAll`·조건 삭제·조건 수정 | 관리자만 (한 건씩 확인할 수 없으므로) - `owner\|MANAGER` 면 MANAGER 도 |
 | `owner` 수준인데 `@owner` 가 안 풀림 | 빌드 경고(DSL_WARN) + 실행 시 관리자만 (검색은 403). layered 에서 `customer: Customer @ManyToOne` 의 `@owner(customerId)` 가 그렇습니다 - 식별자를 필드로 두는 것은 ddd·hexagonal 뿐이라, 경고가 적을 줄을 알려 줍니다: `customerId: long @db(customer_customer_id)` + `customer: Customer @ManyToOne @joinBy(customerId)` |
 | 로그인 안 한 호출 (요청 밖·WebFlux·gRPC·`@Async` 포함) | **방문자** - fail-closed |
@@ -3013,7 +3013,7 @@ password: string(255)! @password      # 해시 길이를 담을 만큼 (PBKDF2 �
   멈춥니다. 직접 쓴 코드로 해시한다면 DTO 필드에는 `@writeonly` 를 쓰세요.
 - 응답·검색·DTO 복사에 나오지 않음 (`@writeonly` 와 같음), TypeScript 에서 optional.
 - 두 표시는 그 엔티티 필드를 나타내는 모든 DTO 필드에 적용됩니다. 요청을 검사하려고 DTO 에 다시 선언한 필드(`password: string(100)! @length(min=8)`)도,
-  관계를 거쳐 `@writeonly` 값을 읽는 필드(`card: string @ref(member.cardNo)`)도 같습니다. 표시를 다시 쓸 필요는 없습니다.
+  관계를 거쳐 `@writeonly` 값을 읽거나 `@writeonly` 관계·값 객체를 거쳐 읽는 필드(`card: string @ref(member.cardNo)`)도 같습니다. 표시를 다시 쓸 필요는 없습니다.
 - `@jsonignore` 는 요청에서도 필드를 빼므로 이어받지 않습니다. 그런 필드를 DTO 에 다시 선언하면 응답에 나오고 DSL 경고가 납니다.
   받기만 하고 보여 주지 않으려면 DTO 필드에 `@writeonly` 를, 요청과 응답 모두에서 빼려면 `@jsonignore` 를 쓰세요.
 - `@login` 과 `@password` 가 함께 있으면 CoreService·유스케이스에 `authenticate(login, password)` 생성 - 행, 또는

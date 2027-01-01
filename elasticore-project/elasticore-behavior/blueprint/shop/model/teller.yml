@@ -1,0 +1,103 @@
+# A DTO made from more than one thing: the marks of the entity it answers for hold, and those of each step of a path.
+enumeration:
+  WaiverState:
+    meta: enum @db(code) @json(code)
+    fields:
+      code:  string(3) @code
+      label: string(20)
+    enum:
+      ASKED:   ASK, Asked
+      GRANTED: GRT, Granted
+
+entity:
+  Draft:
+    meta: entity @root @editable @expose(20) -- a field of the same name as another entity's password, and no secret
+    fields:
+      draftId: long @id @sequence
+      title:   string(30)
+      pin:     string(255)
+
+  Teller:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,delete,export")
+    fields:
+      tellerId: long @id @sequence
+      title:    string(30)
+      pin:      string(255) @password
+
+  Cashier:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,delete,export")
+    fields:
+      cashierId: long @id @sequence
+      title:     string(30)
+      pin:       string(255) @password
+
+  Recipient:
+    meta: entity @root @editable @expose(20)
+    fields:
+      recipientId: long @id @sequence
+      name:        string(30)
+
+  Keycard:
+    meta: entity @embeddable @dto
+    fields:
+      kind: string(10)
+      code: string(20)
+
+  Remittance:
+    meta: entity @root @editable @expose(pageSize=20, methods="create,read,search,update,delete,export")
+    fields:
+      remittanceId: long @id @sequence
+      title:        string(30)
+      payee:        Recipient @ManyToOne @writeonly
+      keycard:      Keycard @Embedded @writeonly
+
+  Tablet:
+    meta: entity @root @editable @expose(20)
+    fields:
+      tabletId: long @id @sequence
+      title:    string(30)
+      serial:   string(20) @updatable(false)
+
+  Waiver:
+    meta: entity @root @expose(20) @owner(holder) @access(read=owner, create=user, update=owner, delete=owner, grant=admin)
+    fields:
+      waiverId: long @id @sequence
+      holder:   long @readonly
+      title:    string(30) @editable
+      status:   WaiverState
+    states:
+      status:
+        initial: ASKED
+        grant:   ASKED -> GRANTED
+
+dto:
+  DraftNoteDTO:
+    meta: dto @template(Draft)
+    fields:
+      draftId: --
+      pin:     --
+
+  TellerRowDTO:
+    meta: dto @searchResult(Teller) @extend(DraftNoteDTO) -- declares it again
+    fields:
+      tellerId: long
+      pin:      string(255)
+
+  DraftPinDTO:
+    meta: dto @template(Draft)
+    fields:
+      draftId: --
+
+  CashierRowDTO:
+    meta: dto @searchResult(Cashier) @extend(DraftPinDTO) -- has it from the other DTO
+    fields:
+      cashierId: long
+
+  RemittanceRowDTO:
+    meta: dto @searchResult(Remittance)
+    fields:
+      remittanceId:     long
+      title:            string(30)
+      payeeRecipientId: long @ref(payee.recipientId)
+      payeeName:        string(30) @ref(payee.name)
+      kind:             string(10) @ref(keycard.kind)

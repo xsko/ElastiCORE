@@ -169,6 +169,7 @@ public class ${className} {
      * Finds a ${entityClassName} by its identifier.
      */
     public Optional<${dtoClassName}> findById(${pkDtoDefine}) {
+        ${accessRead}
         return ${cmdRef}.findById(${pkDtoInfo2})${liveFilter}
                 ${accessFindById}
                 .map(e -> shown(e, ${mapperName}.toDTO(e, MappingContext.withGuard(2))));
