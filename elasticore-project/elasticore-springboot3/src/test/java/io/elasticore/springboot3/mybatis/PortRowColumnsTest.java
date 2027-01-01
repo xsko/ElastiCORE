@@ -54,6 +54,10 @@ class PortRowColumnsTest {
                 Statement s = c.createStatement()) {
             s.execute("CREATE TABLE port_row (id INT PRIMARY KEY, name VARCHAR(20), note VARCHAR(20))");
             s.execute("INSERT INTO port_row VALUES (1, 'Pen', NULL), (2, NULL, NULL)");
+            s.execute("CREATE TABLE port_long (id INT PRIMARY KEY, story CLOB, photo BLOB, seen TIMESTAMP)");
+            s.execute(
+                    "INSERT INTO port_long VALUES (1, REPEAT('long ', 3000), X'010203', TIMESTAMP '2026-10-03 14:05:06'),"
+                            + " (2, NULL, NULL, NULL)");
         }
         Configuration configuration =
                 new Configuration(new Environment("test", new JdbcTransactionFactory(), dataSource));
@@ -69,6 +73,9 @@ class PortRowColumnsTest {
                 "  </select>",
                 "  <select id=\"names\" resultType=\"io.elasticore.springboot3.bean.PortRow\">",
                 "    SELECT name, note FROM port_row ORDER BY id",
+                "  </select>",
+                "  <select id=\"longs\" resultType=\"io.elasticore.springboot3.bean.PortRow\">",
+                "    SELECT id, story, photo, seen FROM port_long ORDER BY id",
                 "  </select>",
                 "  <select id=\"maps\" resultType=\"java.util.LinkedHashMap\">",
                 "    SELECT id, name, note FROM port_row ORDER BY id",
@@ -88,6 +95,7 @@ class PortRowColumnsTest {
         try (Connection c = dataSource.getConnection();
                 Statement s = c.createStatement()) {
             s.execute("DROP TABLE IF EXISTS port_row");
+            s.execute("DROP TABLE IF EXISTS port_long");
         }
     }
 
@@ -109,6 +117,19 @@ class PortRowColumnsTest {
             assertThat(rows).hasSize(2);
             assertThat(rows.get(1)).isNotNull().containsOnlyKeys("NAME", "NOTE").containsEntry("NAME", null);
         }
+    }
+
+    /** Read while the row is open: the driver's locator is no text, and of no use once the session is closed. */
+    @Test
+    void aLongTextAndLongBytesAreReadWhole() {
+        List<Map<String, Object>> rows;
+        try (SqlSession session = sessions.openSession()) {
+            rows = session.selectList("port.longs");
+        }
+        assertThat(rows.get(0)).containsEntry("STORY", "long ".repeat(3000)).containsEntry("PHOTO", new byte[] {1, 2, 3
+        });
+        assertThat(rows.get(0)).containsEntry("SEEN", java.sql.Timestamp.valueOf("2026-10-03 14:05:06"));
+        assertThat(rows.get(1)).containsEntry("STORY", null).containsEntry("PHOTO", null);
     }
 
     @Test

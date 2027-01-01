@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @org.springframework.context.annotation.Import({
     AbstractEntityCheck.class, SoftDeleteHierarchyCheck.class, IntegrityKindCheck.class, LikeSearchCheck.class,
     WordsSearchCheck.class, GroupBySummaryCheck.class, EnumKeyRowsCheck.class, EnumKeyCheck.class,
-    PagedNativeQueryCheck.class
+    PagedNativeQueryCheck.class, NativeRowCheck.class
 })
 abstract class SchemaValidateOnDatabase {
 
@@ -55,6 +55,7 @@ abstract class SchemaValidateOnDatabase {
     @Autowired GroupBySummaryCheck summary;
     @Autowired EnumKeyRowsCheck enumKeys;
     @Autowired PagedNativeQueryCheck paged;
+    @Autowired NativeRowCheck nativeRow;
 
     @Autowired
     EnumKeyCheck keyed;
@@ -182,6 +183,12 @@ abstract class SchemaValidateOnDatabase {
     @Test
     void aPagedNativeQueryIsCounted() {
         paged.answersEachPageAndTheCount();
+    }
+
+    /** A date, a moment and a long value of SQL of the application's own, each as this database's driver answers it. */
+    @Test
+    void aRowOfTheApplicationsOwnSqlIsRead() throws Exception {
+        nativeRow.isReadByAPort();
     }
 
     /** What the build warns of in such a query is what this database refuses. */

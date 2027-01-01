@@ -935,6 +935,8 @@ port:
 
 **Map 매핑** (`Map` 반환 타입 사용 시, `List<Map<String,Object>>`):
 - `snake_case` 컬럼명 → `camelCase` 키로 자동 변환
+- 드라이버 고유 클래스의 값은 없습니다. 긴 텍스트(`CLOB`)는 `String`, 긴 바이트(`BLOB`)는 `byte[]`, 시간대가 있는 시각은
+  `java.sql` 이나 `java.time` 의 클래스입니다 (Since: 3.1.0)
 - SQL 이 고른 컬럼은 모두 키가 되고, NULL 이면 값이 null 입니다. MyBatis(`mode: mybatis`)에서는 런타임 라이브러리의
   `PortRowColumns`를 적용하는 MyBatis Spring Boot starter 가 있어야 합니다 (Since: 3.0.261112-rc12. 그 전에는 거기서 NULL
   컬럼이 맵에서 빠졌습니다)

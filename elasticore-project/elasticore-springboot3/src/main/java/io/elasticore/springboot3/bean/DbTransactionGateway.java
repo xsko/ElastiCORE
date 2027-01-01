@@ -3,6 +3,7 @@ package io.elasticore.springboot3.bean;
 
 import io.elasticore.springboot3.dbms.meta.SqlQueryInfo;
 import jakarta.persistence.*;
+import org.hibernate.Session;
 import org.hibernate.query.SelectionQuery;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.jpa.EntityManagerFactoryUtils;
@@ -11,6 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.*;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.*;
 import java.util.function.IntSupplier;
 
@@ -84,10 +87,29 @@ public class DbTransactionGateway extends SqlPortGateway {
         List<Map<String, Object>> rows = new ArrayList<>(resultList.size());
         for (Tuple tuple : resultList) {
             Map<String, Object> row = new LinkedHashMap<>();
-            for (TupleElement<?> e : tuple.getElements()) row.put(e.getAlias(), tuple.get(e));
+            for (TupleElement<?> e : tuple.getElements()) row.put(e.getAlias(), moment(tuple.get(e), entityManager));
             rows.add(row);
         }
         return rows;
+    }
+
+    /**
+     * A moment of Oracle's (TIMESTAMP WITH TIME ZONE, WITH LOCAL TIME ZONE) as a Timestamp: Hibernate hands it on as the
+     * driver's class, which the library does not compile against and only the driver's own connection reads. Any other
+     * value as it is.
+     */
+    static Object moment(Object value, EntityManager entityManager) {
+        String name = value == null ? "" : value.getClass().getName();
+        if (!name.equals("oracle.sql.TIMESTAMPTZ") && !name.equals("oracle.sql.TIMESTAMPLTZ")) return value;
+        Class<?> type = value.getClass();
+        return entityManager.unwrap(Session.class).doReturningWork(connection -> {
+            try {
+                Class<?> own = Class.forName("oracle.jdbc.OracleConnection", false, type.getClassLoader());
+                return type.getMethod("timestampValue", Connection.class).invoke(value, connection.unwrap(own));
+            } catch (ReflectiveOperationException e) {
+                throw new SQLException("Reading a " + name + " failed", e);
+            }
+        });
     }
 
     @Override

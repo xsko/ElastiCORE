@@ -122,6 +122,19 @@ class DbTransactionGatewayValueTest {
                 .containsExactly(new byte[] {1, 2});
     }
 
+    /** A map has no type to ask for: the text and the bytes themselves, not the locator. */
+    @Test
+    void aMapHoldsALongTextAndLongBytes() {
+        Map<?, ?> row = run(
+                        "SELECT CAST('a long text' AS CLOB) AS my_text, CAST(X'0102' AS BLOB) AS my_bytes, id"
+                                + " FROM value_item WHERE id = 1",
+                        Map.class)
+                .get(0);
+        assertThat(row.get("myText")).isEqualTo("a long text");
+        assertThat(row.get("myBytes")).isEqualTo(new byte[] {1, 2});
+        assertThat(row.get("id")).isEqualTo(1);
+    }
+
     @Test
     void anAmountAndACountAreTheirValueTypes() {
         assertThat(run("SELECT price FROM value_item ORDER BY id", Money.class))

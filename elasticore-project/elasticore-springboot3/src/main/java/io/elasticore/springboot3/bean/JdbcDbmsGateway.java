@@ -98,7 +98,7 @@ public class JdbcDbmsGateway extends SqlPortGateway {
                 if (max >= 0 && out.size() >= max) break;
                 Map<String, Object> row = new LinkedHashMap<String, Object>();
                 for (int i = 1; i <= columns; i++) {
-                    row.put(meta.getColumnLabel(i), org.springframework.jdbc.support.JdbcUtils.getResultSetValue(rs, i));
+                    row.put(meta.getColumnLabel(i), PortRows.column(rs, i));
                 }
                 out.add(row);
             }

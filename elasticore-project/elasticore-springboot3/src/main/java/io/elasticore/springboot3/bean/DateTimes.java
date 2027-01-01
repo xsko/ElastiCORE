@@ -18,6 +18,9 @@ import java.util.Date;
  */
 final class DateTimes {
 
+    /** What SQL Server's driver answers for DATETIMEOFFSET, which the library does not compile against. */
+    static final String SQL_SERVER = "microsoft.sql.DateTimeOffset";
+
     private DateTimes() {}
 
     /** The value as the type, or null when it is no date or time, or the type is none. */
@@ -59,9 +62,7 @@ final class DateTimes {
         if (value instanceof Instant instant) return instant;
         if (value instanceof OffsetDateTime time) return time.toInstant();
         if (value instanceof ZonedDateTime time) return time.toInstant();
-        // SQL Server's driver answers a class of its own for DATETIMEOFFSET, which the library does not compile
-        // against.
-        if (value.getClass().getName().equals("microsoft.sql.DateTimeOffset")) {
+        if (value.getClass().getName().equals(SQL_SERVER)) {
             try {
                 return ((OffsetDateTime)
                                 value.getClass().getMethod("getOffsetDateTime").invoke(value))

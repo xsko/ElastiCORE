@@ -32,6 +32,8 @@ class WordsSearchCheck {
             Category reptiles = new Category();
             reptiles.setName("Wordy Reptiles");
             reptiles.setDescription("cold blooded");
+            // A long text in the row the search reads with each product (@fetchjoin): Oracle has no DISTINCT over it.
+            reptiles.setStory("The lizard of the long story. ".repeat(300));
             categoryId = categories.saveAndFlush(reptiles).getCategoryId();
             productIds.add(product("Wordy Iguana", "green and calm", categoryId));
             productIds.add(product("Wordy Gecko", "sticky feet, 100% cute", categoryId));

@@ -171,6 +171,61 @@ public abstract class ShopApi {
         }
     }
 
+    /** What a port reads of a table of the project's own: a driver answers a moment or a long value as a class of its own. */
+    @Test
+    public void aPortReadsTheDatesAndLongValuesOfEveryDatabase() {
+        String database = jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<String>)
+                c -> c.getMetaData().getDatabaseProductName());
+        boolean oracle = "Oracle".equals(database);
+        boolean sqlServer = database.startsWith("Microsoft");
+        boolean postgres = "PostgreSQL".equals(database);
+        String moment = sqlServer ? "DATETIMEOFFSET" : "TIMESTAMP WITH TIME ZONE";
+        String text = sqlServer ? "NVARCHAR(MAX)" : postgres ? "TEXT" : "CLOB";
+        String bytes = sqlServer ? "VARBINARY(MAX)" : postgres ? "BYTEA" : "BLOB";
+        jdbc.execute("CREATE TABLE own_stint (stint_id INTEGER, work_day DATE, started_at "
+                + (sqlServer ? "DATETIME2" : "TIMESTAMP") + ", ended_at " + moment + ", seen_at "
+                + (oracle ? "TIMESTAMP WITH LOCAL TIME ZONE" : moment) + ", report " + text + ", photo " + bytes + ")");
+        try {
+            var day = java.time.LocalDate.of(2026, 10, 3);
+            var started = java.time.LocalDateTime.of(2026, 10, 3, 14, 5, 6);
+            var ended = java.time.OffsetDateTime.parse("2026-10-03T19:20:30-05:00");
+            String report = "A long report. ".repeat(3000);
+            byte[] photo = report.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            jdbc.update(
+                    "INSERT INTO own_stint (stint_id, work_day, started_at, ended_at, seen_at, report, photo)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    1,
+                    java.sql.Date.valueOf(day),
+                    java.sql.Timestamp.valueOf(started),
+                    ended,
+                    ended,
+                    report,
+                    photo);
+            jdbc.update("INSERT INTO own_stint (stint_id) VALUES (2)");
+
+            var stints = errands.stints();
+            assertEquals(2, stints.size());
+            assertEquals(day, stints.get(0).getWorkDay());
+            assertEquals(started, stints.get(0).getStartedAt());
+            assertEquals(ended.toInstant(), stints.get(0).getEndedAt());
+            assertEquals(ended.toInstant(), stints.get(0).getSeenAt());
+            assertEquals(report, stints.get(0).getReport());
+            org.junit.jupiter.api.Assertions.assertArrayEquals(photo, stints.get(0).getPhoto());
+            assertEquals(null, stints.get(1).getEndedAt());
+            assertEquals(null, stints.get(1).getReport());
+            assertEquals(ended.toInstant(), errands.lastSeen());
+
+            var row = errands.stintRows().get(0);
+            for (String name : List.of("workDay", "startedAt", "endedAt", "seenAt")) {
+                assertTrue(row.get(name).getClass().getName().startsWith("java."), name + ": " + row.get(name).getClass());
+            }
+            assertEquals(report, row.get("report"));
+            org.junit.jupiter.api.Assertions.assertArrayEquals(photo, (byte[]) row.get("photo"));
+        } finally {
+            jdbc.execute("DROP TABLE own_stint");
+        }
+    }
+
     // ---- @deleted -------------------------------------------------------------
 
     @Test
