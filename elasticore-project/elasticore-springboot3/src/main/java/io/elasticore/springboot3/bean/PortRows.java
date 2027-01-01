@@ -4,10 +4,13 @@ import io.elasticore.springboot3.util.ReflectUtils;
 import io.elasticore.springboot3.validation.BadRequestException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.support.JdbcUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +31,18 @@ public final class PortRows {
     }
 
     /**
+     * A column of the current row, read while the row is open: a long text or long bytes whole, not the driver's
+     * locator, and a moment of Oracle's as a {@link java.sql.Timestamp}, not a class of its driver.
+     */
+    public static Object column(ResultSet rs, int index) throws SQLException {
+        Object value = JdbcUtils.getResultSetValue(rs, index);
+        // Spring reads TIMESTAMP and TIMESTAMP WITH TIME ZONE so, and leaves the third, WITH LOCAL TIME ZONE.
+        boolean local = value != null
+                && "oracle.sql.TIMESTAMPLTZ".equals(value.getClass().getName());
+        return local ? rs.getTimestamp(index) : value;
+    }
+
+    /**
      * Rows as the type the method answers a list of. MyBatis leaves a NULL
      * column out of a row's map, and answers a row of NULLs alone as null: an
      * absent column is a null field, and a null row one of null fields.
@@ -40,7 +55,7 @@ public final class PortRows {
             Map<String, Object> row = read == null ? new LinkedHashMap<String, Object>() : read;
             if (Map.class.isAssignableFrom(type)) {
                 Map<String, Object> map = new LinkedHashMap<String, Object>();
-                row.forEach((label, value) -> map.put(SqlPortGateway.toCamelCase(label), value));
+                row.forEach((label, value) -> map.put(SqlPortGateway.toCamelCase(label), SqlPortGateway.whole(value)));
                 out.add((O) map);
             } else {
                 out.add(SqlPortGateway.rowToDto(row, type));

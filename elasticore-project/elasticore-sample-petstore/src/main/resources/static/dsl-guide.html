@@ -129,8 +129,8 @@
         DSL 과 생성 코드 발췌는 빌드 결과물에서 그대로 읽어 왔습니다.</p>
       <div class="stats">
         <div class="stat"><b>174</b><span>DSL 줄 (4개 파일)</span></div>
-        <div class="stat"><b>158 · 13,323</b><span>생성된 Java 파일 · 줄</span></div>
-        <div class="stat"><b>50 · 1,781</b><span>생성된 TypeScript 파일 · 줄</span></div>
+        <div class="stat"><b>199 · 16,325</b><span>생성된 Java 파일 · 줄</span></div>
+        <div class="stat"><b>64 · 2,131</b><span>생성된 TypeScript 파일 · 줄</span></div>
         <div class="stat"><b>7 · 228</b><span>손으로 쓴 Java 파일 · 줄</span></div>
         <!-- counted by build_guide.py; line counts leave out blank lines; the screens (web/src) are hand-written too -->
       </div>
@@ -496,7 +496,7 @@
       productId:   long @id @sequence
       name:        string(30)! @search(like)
       description: string(3000)!
-      category:    Category @ManyToOne @onDelete(restrict)   # -> categoryId; 상품이 남은 분류는 지울 수 없음
+      category:    Category @ManyToOne @onDelete(restrict) @fetchjoin   # -> categoryId; 상품이 남은 분류는 지울 수 없음; 검색이 분류를 함께 읽음
       discontinuedAt: timestamp @deleted       # taken off the catalog: kept, since items and orders still name it
 
   Item:
@@ -527,7 +527,7 @@
       productCount: long @count(Product.category) -- 판매 중인 상품 수 (단종된 상품은 세지 않음)
   ...
   Product:
-      category:    Category @ManyToOne @onDelete(restrict)   # -> categoryId; 상품이 남은 분류는 지울 수 없음
+      category:    Category @ManyToOne @onDelete(restrict) @fetchjoin   # -> categoryId; 상품이 남은 분류는 지울 수 없음; 검색이 분류를 함께 읽음
 
 -- data.sql: 시드 행은 한 번 센다
 UPDATE ps_category c SET product_count = (SELECT COUNT(*) FROM ps_product p WHERE p.category_id = c.category_id AND p.discontinued_at IS NULL);</script>
@@ -562,15 +562,18 @@ UPDATE ps_category c SET product_count = (SELECT COUNT(*) FROM ps_product p WHER
 private void accessCreate(CustomerDTO dto) {
     ACCESS.require(currentUser, "create");
     if (!ACCESS.isAdmin(currentUser) || dto.getRole() == null) dto.setRole(new Customer().getRole());
+    loginIsFree(dto.getLogin());
     hashPasswords(dto);
 }
 
 private void accessUpdate(Customer entity, CustomerDTO dto) {
+    ACCESS.require(currentUser, "update");
     if (entity == null) return;
     accessWrite(entity, "update");
     if (!ACCESS.isAdmin(currentUser)) {
         dto.setRole(entity.getRole());
     }
+    if (dto.getLogin() != null && !dto.getLogin().equals(entity.getLogin())) loginIsFree(dto.getLogin());
     hashPasswords(dto);
     if (dto.getPassword() != null) io.elasticore.springboot3.security.PasswordRefreshFilter.written(entity.getCustomerId(), dto.getPassword());
 }</script>
@@ -976,7 +979,7 @@ datasets:
       productId:   long @id @sequence
       name:        string(30)! @search(like)
       description: string(3000)!
-      category:    Category @ManyToOne @onDelete(restrict)   # -> categoryId; 상품이 남은 분류는 지울 수 없음
+      category:    Category @ManyToOne @onDelete(restrict) @fetchjoin   # -> categoryId; 상품이 남은 분류는 지울 수 없음; 검색이 분류를 함께 읽음
       discontinuedAt: timestamp @deleted       # taken off the catalog: kept, since items and orders still name it
 
   Item:

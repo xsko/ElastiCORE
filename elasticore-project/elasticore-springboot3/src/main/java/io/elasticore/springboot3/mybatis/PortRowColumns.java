@@ -1,6 +1,7 @@
 package io.elasticore.springboot3.mybatis;
 
 import io.elasticore.springboot3.bean.PortRow;
+import io.elasticore.springboot3.bean.PortRows;
 import org.apache.ibatis.executor.resultset.ResultSetHandler;
 import org.apache.ibatis.mapping.MappedStatement;
 import org.apache.ibatis.mapping.ResultMap;
@@ -14,6 +15,7 @@ import org.apache.ibatis.reflection.SystemMetaObject;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.CallableStatement;
 import java.sql.PreparedStatement;
@@ -35,6 +37,10 @@ import java.util.Map;
  * the column labels off the result set as MyBatis opens it, lets MyBatis read
  * the rows, and puts the missing columns in - in the order the SQL selects
  * them. Every other statement is left as it is.
+ *
+ * MyBatis has no handler for what a driver answers as a class of its own -
+ * Oracle's moments, a long text, long bytes - and hands it on; such a column
+ * is read as the port runtime reads it too ({@link PortRows#column}).
  *
  * The MyBatis Spring Boot starter applies it as it applies any Interceptor
  * bean; the runtime library registers one (ElastiCoreMyBatisAutoConfiguration).
@@ -88,26 +94,39 @@ public class PortRowColumns implements Interceptor {
 
     /**
      * The statement MyBatis reads from, as it is, but for the labels of the
-     * first result set it hands out - read off its metadata before a row is.
+     * first result set it hands out - read off its metadata before a row is -
+     * and for how a column of no known type is read.
      */
     private static Statement labelled(Statement statement, List<String> labels, boolean useColumnLabel) {
         Class<?> type = statement instanceof CallableStatement
                 ? CallableStatement.class
                 : statement instanceof PreparedStatement ? PreparedStatement.class : Statement.class;
         InvocationHandler handler = (proxy, method, methodArgs) -> {
-            Object answer;
-            try {
-                answer = method.invoke(statement, methodArgs);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
-            if ("getResultSet".equals(method.getName()) && answer instanceof ResultSet rs && labels.isEmpty()) {
-                labels.addAll(labels(rs, useColumnLabel));
-            }
-            return answer;
+            Object answer = called(statement, method, methodArgs);
+            if (!"getResultSet".equals(method.getName()) || !(answer instanceof ResultSet rs)) return answer;
+            if (labels.isEmpty()) labels.addAll(labels(rs, useColumnLabel));
+            return read(rs);
         };
         return (Statement)
                 Proxy.newProxyInstance(PortRowColumns.class.getClassLoader(), new Class<?>[] {type}, handler);
+    }
+
+    /** The result set as it is, but for getObject(column), which MyBatis asks for a column it has no handler for. */
+    private static ResultSet read(ResultSet rs) {
+        InvocationHandler handler = (proxy, method, args) -> {
+            if (!"getObject".equals(method.getName()) || args.length != 1) return called(rs, method, args);
+            return PortRows.column(rs, args[0] instanceof String label ? rs.findColumn(label) : (Integer) args[0]);
+        };
+        return (ResultSet) Proxy.newProxyInstance(
+                PortRowColumns.class.getClassLoader(), new Class<?>[] {ResultSet.class}, handler);
+    }
+
+    private static Object called(Object target, Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 
     /** The column names MyBatis keys a row's map by: the labels, unless told the names. */

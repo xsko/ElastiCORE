@@ -36,7 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     GroupBySummaryCheck.class,
     EnumKeyRowsCheck.class,
     EnumKeyCheck.class,
-    PagedNativeQueryCheck.class
+    PagedNativeQueryCheck.class,
+    NativeRowCheck.class
 })
 class SchemaValidateTest {
 
@@ -47,6 +48,7 @@ class SchemaValidateTest {
     @Autowired GroupBySummaryCheck summary;
     @Autowired EnumKeyRowsCheck enumKeys;
     @Autowired PagedNativeQueryCheck paged;
+    @Autowired NativeRowCheck nativeRow;
 
     @Autowired
     EnumKeyCheck keyed;
@@ -98,6 +100,12 @@ class SchemaValidateTest {
     @Test
     void aWordsSearchFindsEveryWordInAnyField() throws Exception {
         words.findsEveryWordInAnyField(mvc);
+    }
+
+    /** A date, a moment and a long value of SQL of the application's own. */
+    @Test
+    void aRowOfTheApplicationsOwnSqlIsRead() {
+        nativeRow.isReadAsAPortReadsIt();
     }
 
     /** CHECK, UNIQUE and FOREIGN KEY each answered as their kind (issue 167). */

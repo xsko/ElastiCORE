@@ -798,8 +798,19 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
     /** A row as a map of camel-case column labels to its values. */
     protected Map<String, Object> convertRowToCamelCaseMap(Map<String, Object> row) {
         Map<String, Object> map = new LinkedHashMap<>();
-        row.forEach((label, value) -> map.put(toCamelCase(label), value));
+        row.forEach((label, value) -> map.put(toCamelCase(label), whole(value)));
         return map;
+    }
+
+    /** A long text or long bytes read whole, where the driver or Hibernate answers a locator of it; any other value as it is. */
+    static Object whole(Object value) {
+        try {
+            if (value instanceof java.sql.Clob clob) return clob.getSubString(1, Math.toIntExact(clob.length()));
+            if (value instanceof java.sql.Blob blob) return blob.getBytes(1, Math.toIntExact(blob.length()));
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("Reading a long column failed", e);
+        }
+        return value;
     }
 
     /**
@@ -932,15 +943,9 @@ public abstract class SqlPortGateway implements DbmsSqlExecutor {
         }
 
         // A long text or long bytes, which Hibernate answers as the driver's locator: its toString() is no text.
-        try {
-            if (value instanceof java.sql.Clob clob && targetType == String.class) {
-                return clob.getSubString(1, Math.toIntExact(clob.length()));
-            }
-            if (value instanceof java.sql.Blob blob && targetType == byte[].class) {
-                return blob.getBytes(1, Math.toIntExact(blob.length()));
-            }
-        } catch (java.sql.SQLException e) {
-            throw new IllegalStateException("Reading a long column failed", e);
+        if ((value instanceof java.sql.Clob && targetType == String.class)
+                || (value instanceof java.sql.Blob && targetType == byte[].class)) {
+            return whole(value);
         }
 
         // Boolean

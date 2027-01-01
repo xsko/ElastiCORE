@@ -25,6 +25,8 @@ dto:
       startedAt: datetime
       endedAt:   timestamp
       seenAt:    timestamp
+      report:    clob
+      photo:     blob
 
 port:
   ErrandDb:
@@ -60,10 +62,10 @@ port:
         query: SELECT id FROM own_errand WHERE urgency = :urgency
       stints:
         return: List<StintDTO>
-        query: SELECT stint_id, work_day, started_at, ended_at, seen_at FROM own_stint ORDER BY stint_id
+        query: SELECT stint_id, work_day, started_at, ended_at, seen_at, report, photo FROM own_stint ORDER BY stint_id
       stintRows:
         return: List<Map<String,Object>>
-        query: SELECT stint_id, work_day, started_at, ended_at, seen_at FROM own_stint ORDER BY stint_id
+        query: SELECT stint_id, work_day, started_at, ended_at, seen_at, report, photo FROM own_stint ORDER BY stint_id
       lastSeen:
         return: timestamp
         query: SELECT MAX(seen_at) FROM own_stint
