@@ -102,6 +102,7 @@ public final class DslKeys {
             "config.srcdir",
             "config.supportAI",
             "config.table.autoJoin",
+            "config.table.fullEmbeddedColumns",
             "config.table.prefix",
             "config.tableSchema",
             "config.template.*",

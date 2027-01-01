@@ -329,7 +329,7 @@ public class JpaEntityBaseRules implements CodeRules {
         }
         for (String name : names) {
             String column = String.format("%s_%s", prefix, e.embeddedColumn(f.coreItemType(), name));
-            overrides.add(attributeOverride(name, AnnoCode.of(JPA, "Column").val("name", column)));
+            overrides.add(attributeOverride(name, compatibleColumn(e, f.coreItemType(), name, column)));
         }
 
         // 2.x writes the separating comma ahead of the next entry rather than
@@ -344,6 +344,30 @@ public class JpaEntityBaseRules implements CodeRules {
                                     .commaLeads()));
         }
         if (!relations.isEmpty()) ctx(e).field(f).ensure(associationOverrides(e, relations));
+    }
+
+    /**
+     * The column of a prefixed value's field in the 2.x-compatible output: its name, and with env.yml
+     * table.fullEmbeddedColumns what the field's own @Column says besides (EntitySrcFilePublisher.embeddedColumn).
+     */
+    private AnnoCode compatibleColumn(EntitySpec e, String value, String field, String name) {
+        AnnoCode named = AnnoCode.of(JPA, "Column").val("name", name);
+        if (!"true".equals(String.valueOf(e.config("table.fullEmbeddedColumns")))) return named;
+        for (ValuePart part : e.allValueParts(value)) {
+            if (!part.path.equals(field)) continue;
+            FieldSpec f = part.in(e);
+            if (f.hasDsl("formula") || f.isEntityRef()) return named;
+            AnnoCode full = column(e, f, name, false, f.unique());
+            // As the field's own: the length of an enumeration's code where nothing else is said of the column.
+            if (column(e, f, f.dbColumnName(), f.required(), f.unique()).isEmpty()
+                    && !f.isList()
+                    && e.isKnownEnum(f.coreItemType())
+                    && !e.enumDbLength(f.coreItemType()).isEmpty()) {
+                full.valRaw("length", "%s", e.enumDbLength(f.coreItemType()));
+            }
+            return full;
+        }
+        return named;
     }
 
     /** The overrides of a value's relations, with the types they name imported. */
