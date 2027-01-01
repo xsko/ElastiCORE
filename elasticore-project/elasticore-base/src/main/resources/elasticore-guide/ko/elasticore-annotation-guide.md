@@ -113,7 +113,7 @@ InternalData:
 ```
 
 ### @repository
-> **동작:** v3 (JPA), Kotlin · **안 됨:** MyBatis (mode: mybatis) (경고); 2.x 생성기와 2.x 호환 출력 (거기서는 키가 있는 엔티티마다 이미 리포지토리가 있음)
+> **동작:** v3, Kotlin - JPA, MongoDB, MyBatis (3.1.0 부터) · **안 됨:** 2.x 생성기와 2.x 호환 출력 (거기서는 키가 있는 엔티티마다 이미 리포지토리가 있음)
 
 Repository 와 도메인 helper 의 getter(`CatalogRepositoryHelper.getSupplier()`)만 만들고, Service·Controller·API 는 만들지
 않습니다. 직접 쓴 코드가 읽고 쓰는 테이블 - 코드 테이블, 로그 - 에 씁니다: `@expose` 는 API 를 열고, `@service` 는 아무도
@@ -128,6 +128,11 @@ Supplier:
 ```
 옆에 `@expose` 나 `@service` 가 있으면 전과 같이 그것이 정합니다. 키가 없는 엔티티는 아무것도 생기지 않습니다. `elasticore-template-ddd`
 에서 확인 (`CatalogApiTest`: helper 로 저장하고 읽음, `/supplier` 엔드포인트 없음).
+
+MyBatis 에서는 매퍼를 만듭니다: `helper.getSupplier().insert(supplier)`, `update`, `findById`, `findAll(null)`, `deleteById`.
+매퍼는 행을 있는 그대로 저장하므로, 다른 곳에서 생성된 서비스가 채우던 값은 직접 넣어야 합니다: `@genid` 키, `@CreatedDate` 같은
+시각과 작성자, 검색하는 `@encrypt` 필드의 `entity.indexEncrypted()`. 어떤 필드인지는 생성된 매퍼의 주석에 나옵니다.
+ddd 와 hexagonal 에서 애그리거트의 멤버는 루트가 저장하므로 리포지토리가 없습니다.
 
 ### @readonly (엔티티)
 > **Since: 3.0** (3.0 규칙엔진. 2.x 생성기는 읽지 않음)
@@ -220,7 +225,7 @@ JPA 에서 테이블이 있는 엔티티(`@abstract` 가 아닌 부모)를 상�
 **자기 키가 없는 자식**은 부모의 키를 씁니다. `@expose`, `@service`, `@repository` 를 붙이면 2.x 처럼 그 키로 서비스합니다
 (JPA, 3.1.0 부터): `@extend(Company) @expose` 를 붙인 `Supplier` 에는 `JpaRepository<Supplier, String>`, 서비스와
 `/supplier/{companyId}` 컨트롤러가 생깁니다. 복합 키이면 키 클래스는 부모의 것(`CompanyIdentity`)입니다. `@rollup` 자식도 같습니다. MyBatis 와
-MongoDB 는 엔티티 자신의 키로 행을 읽고 쓰므로 이런 자식에는 아무것도 만들지 않고, DSL 경고로 그 이름을 알립니다 (`@repository` 만 붙인 자식은 MyBatis 에서 저장소가 없고, `@repository` 를 아직 쓰지 않는다는 경고가 알립니다. `@service` 를 붙여도 저장소는 생기지 않습니다).
+MongoDB 는 엔티티 자신의 키로 행을 읽고 쓰므로 이런 자식에는 아무것도 만들지 않고, DSL 경고로 그 이름을 알립니다.
 `@abstract(entity)` 의 하위 클래스는 루트를 통해 서비스합니다 (`@abstract` 참고).
 
 **자기 행을 가진 부모** (`@abstract` 가 아닌 부모, JPA)의 테이블 전략은 `@jpa:Inheritance(strategy = InheritanceType.JOINED)` 로 정합니다. ddd 와 hexagonal 에서는 부모와 자식 모두 behavior 클래스가 생깁니다.

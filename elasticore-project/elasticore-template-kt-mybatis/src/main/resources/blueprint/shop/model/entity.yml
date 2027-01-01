@@ -84,6 +84,14 @@ entity:
       account: string(30) @env:maskaccount
       tel: string(20) @env:masklisttel
 
+  # A table only code of its own reads and writes: the mapper and the helper's getter
+  # (ShopRepositoryHelper.getCredential()), no service, no API and no TypeScript (@repository).
+  Credential:
+    meta: entity @repository
+    fields:
+      userId: string(20) @id
+      secret: string(255)!
+
   PurchaseOrder:
     meta: entity @expose(20) @access(*=public) -- order
     fields:

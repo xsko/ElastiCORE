@@ -113,7 +113,7 @@ InternalData:
 ```
 
 ### @repository
-> **Works in:** v3 (JPA), Kotlin · **Not in:** MyBatis (mode: mybatis) (warning); 2.x generator and 2.x-compatible output (every entity with a key has a repository there already)
+> **Works in:** v3 and Kotlin - JPA, MongoDB, MyBatis (since 3.1.0) · **Not in:** 2.x generator and 2.x-compatible output (every entity with a key has a repository there already)
 
 The Repository and the domain helper's getter (`CatalogRepositoryHelper.getSupplier()`), and nothing else: no Service, no
 Controller, no API. For a table that code of your own reads and writes - a lookup table, a log - where `@expose` would open an
@@ -128,6 +128,11 @@ Supplier:
 ```
 `@expose` or `@service` beside it decides as before. An entity without a key gets nothing. Checked in `elasticore-template-ddd`
 (`CatalogApiTest`: saved and read through the helper, and no `/supplier` endpoint).
+
+Over MyBatis it is a mapper: `helper.getSupplier().insert(supplier)`, `update`, `findById`, `findAll(null)`, `deleteById`. It writes the
+row as it is, so your code sets what the generated service sets elsewhere: a `@genid` key, `@CreatedDate` and the like, and
+`entity.indexEncrypted()` for a searched `@encrypt` field. The comment of the mapper names them. Under ddd and hexagonal a member of
+an aggregate has no repository: its root writes it.
 
 ### @readonly (entity)
 > **Since: 3.0** (3.0 rule engine. The 2.x generator does not read it)
@@ -220,7 +225,7 @@ a class you wrote by hand can be the parent on purpose. Name it by its full clas
 **A child without a key of its own** has its parent's. With `@expose`, `@service` or `@repository` it is served by that key, as in 2.x
 (JPA, since 3.1.0): `Supplier` with `@extend(Company) @expose` gets `JpaRepository<Supplier, String>`, a service and a controller at
 `/supplier/{companyId}`. For a composite key the key class is the parent's (`CompanyIdentity`). The same holds for a `@rollup` child. MyBatis
-and MongoDB read and write a row by a key of the entity's own: such a child gets none of these there, and a DSL warning names it (a child with `@repository` alone has no repository over MyBatis, and the warning that `@repository` is not written there yet names it; `@service` does not give it one). A subclass
+and MongoDB read and write a row by a key of the entity's own: such a child gets none of these there, and a DSL warning names it. A subclass
 of an `@abstract(entity)` is served through its root (see `@abstract`).
 
 **A parent with rows of its own** (not `@abstract`; JPA) has its table strategy from `@jpa:Inheritance(strategy = InheritanceType.JOINED)`. Under ddd and hexagonal both classes have a behavior class:

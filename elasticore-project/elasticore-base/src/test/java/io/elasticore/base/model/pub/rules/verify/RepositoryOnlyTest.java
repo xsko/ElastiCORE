@@ -99,11 +99,11 @@ public class RepositoryOnlyTest {
     }
 
     @Test
-    public void overMyBatisItIsSaidNotDoneYet() throws Exception {
-        assertTrue(mybatisLog.contains("@repository is not written under mode: mybatis yet"), mybatisLog);
-        assertEquals(0, count(mybatis, "CodeRepository.java"));
+    public void overMyBatisItIsAMapper() throws Exception {
+        assertFalse(mybatisLog.contains("@repository is not written"), mybatisLog);
+        assertTrue(found(mybatis, "CodeRepository.java").contains("interface CodeRepository"));
         String helper = found(mybatis, "ShopRepositoryHelper.java");
-        assertFalse(helper.contains("CodeRepository"), helper);
+        assertTrue(helper.contains("CodeRepository"), helper);
     }
 
     private static File run(String name, String language, String mode) throws Exception {

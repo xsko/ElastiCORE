@@ -7,10 +7,9 @@ import org.apache.ibatis.annotations.Param
 import java.util.Optional${queryImportList}
 
 /**
- * MyBatis mapper of ${entityClassName}, which has no service of its own: its
- * rows are read and written with the entity that holds them. Its statements
+ * MyBatis mapper of ${mapperOf} Its statements
  * are in ${className}.xml, under the same package in the resources.
- *
+ *${setBefore}
  * MyBatis runs the interface's own functions; existsById is an extension
  * function below.
  *

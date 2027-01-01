@@ -25,6 +25,14 @@ entities:
       account: string(30) @Column(name = "account", length = 30)
       tel: string(20) @Column(name = "tel", length = 20)
 
+  Credential:
+    meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Credential)
+    table: credential
+    java: io.elasticore.sample.mybatis.shop.domain.model.Credential
+    fields:
+      userId: string(20) @Column(name = "user_id", length = 20) @Id
+      secret: string(255) @Column(name = "secret", length = 255)
+
   Customer:
     meta: entity @java(io.elasticore.sample.mybatis.shop.domain.model.Customer) -- customer
     table: customer

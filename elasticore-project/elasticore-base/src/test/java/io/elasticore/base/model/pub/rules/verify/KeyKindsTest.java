@@ -644,15 +644,13 @@ public class KeyKindsTest {
                 assertNull(p.file("SealRepository"), architecture);
             }
         }
-        // Layered it has one, but for MyBatis, which writes none for the word.
+        // Layered it has one.
         String alone = member.replace("@aggregate(Bill) ", "@root ").replaceAll("\n      seal: [^\n]*", "");
         for (String mode : MODES) {
             for (String model2 : new String[] {member, alone}) {
-                boolean refused = !"mybatis".equals(mode);
                 try (GeneratedProject p = GeneratedProject.of("layered", "java", mode, "3", "", model2)) {
-                    assertEquals(refused ? 1 : 0, p.code, mode + "\n" + p.log);
-                    assertEquals(
-                            refused,
+                    assertEquals(1, p.code, mode + "\n" + p.log);
+                    assertTrue(
                             p.failures
                                     .toString()
                                     .contains("Crm.Seal: its key is the relation bill: Bill, and @repository"),

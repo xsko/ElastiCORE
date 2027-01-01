@@ -83,6 +83,37 @@ abstract class DomainOnDatabase {
     @Autowired ShopReportService reports;
     @Autowired ShopOutboxRelay relay;
 
+    @Autowired
+    io.elasticore.sample.dddmybatis.shop.infrastructure.persistence.ShopRepositoryHelper tables;
+
+    @Test
+    @DisplayName("@repository: code of its own reads and writes the table through the helper; no service, search or API")
+    void aTableOnlyOurOwnCodeUses() {
+        io.elasticore.sample.dddmybatis.shop.infrastructure.persistence.CredentialRepository credentials =
+                tables.getCredential();
+        io.elasticore.sample.dddmybatis.shop.domain.model.Credential row =
+                new io.elasticore.sample.dddmybatis.shop.domain.model.Credential();
+        row.setUserId("kim-359");
+        row.setSecret("first");
+        assertThat(credentials.insert(row)).isEqualTo(1);
+        assertThat(credentials.findById("kim-359").orElseThrow().getSecret()).isEqualTo("first");
+        row.setSecret("second");
+        assertThat(credentials.update(row)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select secret from shop_credential where user_id = ?", String.class, "kim-359"))
+                .isEqualTo("second");
+        assertThat(credentials.findAll(null)).hasSize(1);
+        assertThat(credentials.deleteById("kim-359")).isEqualTo(1);
+        assertThat(credentials.countById("kim-359")).isZero();
+
+        for (String none : new String[] {
+            "application.CredentialCoreService", "application.dto.CredentialSrchDTO",
+            "application.dto.CredentialKeyDTO", "interfaces.rest.CredentialController"
+        }) {
+            assertThatThrownBy(() -> Class.forName("io.elasticore.sample.dddmybatis.shop." + none))
+                    .as(none).isInstanceOf(ClassNotFoundException.class);
+        }
+    }
+
     @Test
     @DisplayName("an aggregate is written with its members, compared with the rows stored, and deleted with them")
     void anAggregateAndItsMembers() {

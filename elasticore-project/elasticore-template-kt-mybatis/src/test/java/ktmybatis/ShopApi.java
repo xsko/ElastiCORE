@@ -55,6 +55,38 @@ public abstract class ShopApi {
 
     // ---- one row and the rows it points at -----------------------------------
 
+    @Autowired
+    io.elasticore.sample.ktmybatis.shop.infrastructure.persistence.ShopRepositoryHelper tables;
+
+    /** @repository: code of its own reads and writes the table through the helper; no service, no search, no API. */
+    @Test
+    public void aTableOnlyOurOwnCodeUses() throws Exception {
+        io.elasticore.sample.ktmybatis.shop.infrastructure.persistence.CredentialRepository credentials =
+                tables.getCredential();
+        io.elasticore.sample.ktmybatis.shop.domain.model.Credential row =
+                new io.elasticore.sample.ktmybatis.shop.domain.model.Credential();
+        row.setUserId("kim-359");
+        row.setSecret("first");
+        assertEquals(1, credentials.insert(row));
+        assertEquals("first", credentials.findById("kim-359").orElseThrow().getSecret());
+        row.setSecret("second");
+        assertEquals(1, credentials.update(row));
+        assertEquals("second", jdbc.queryForObject(
+                "SELECT secret FROM credential WHERE user_id = ?", String.class, "kim-359"));
+        assertEquals(1, credentials.findAll(null).size());
+        assertEquals(1, credentials.deleteById("kim-359"));
+        assertEquals(0, credentials.countById("kim-359"));
+
+        perform(get(API + "/credential/kim-359"), 404);
+        for (String none : new String[] {
+            "application.CredentialCoreService", "application.dto.CredentialSrchDTO",
+            "application.dto.CredentialKeyDTO", "adapter.in.web.CredentialController"
+        }) {
+            org.junit.jupiter.api.Assertions.assertThrows(ClassNotFoundException.class,
+                    () -> Class.forName("io.elasticore.sample.ktmybatis.shop." + none), none);
+        }
+    }
+
     @Test
     public void aRowIsReadWithTheRowsItPointsAt() throws Exception {
         long food = id(create("category", "{\"name\":\"Food\"}"), "categoryId");
