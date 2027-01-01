@@ -2610,11 +2610,11 @@ Generated behavior (CoreService):
 | Situation | Result |
 |---|---|
 | Not signed in + `user`/`owner`/`admin` | 401 `Sign in first` |
-| No permission | 403 |
-| Someone else's row in an `owner` get, update, delete or command | 404 (does not reveal that the row exists) |
+| No permission | 403 - asked before the row is read, so the same whether there is one or not |
+| Someone else's row in an `owner` get, update, delete or command | 404 (does not reveal that the row exists). A delete of a row that is not there is a 404 to them as well |
 | `owner` search | Adds an **equality condition** (`=`) on the owner field to the search - only your own rows come back (regardless of the field's `@search` mode) |
-| `create` | Overwrites the owner field with the login ID - a value sent by the visitor is erased too (the admin's request value is kept as it is). If the owner is the primary key and it is not generated, the primary key becomes the login ID. If the owner field is `@readonly` or `@noinput` (a value the request cannot send), the signed-in person is the owner, the admin included - inside `runAsSystem` it is left alone |
-| `update` | The owner field and `@access(admin)` fields take the **row's current value** (the sent value is ignored, and they are not erased even with `@dynamicupdate(false)`). A `@readonly` owner stays as it is even when the admin updates |
+| `create` | Overwrites the owner field with the login ID - a value sent by the visitor is erased too, and so is the key of a relation joined on that field (the admin's request value is kept as it is). If the owner is the primary key and it is not generated, the primary key becomes the login ID. If the owner field is `@readonly` or `@noinput` (a value the request cannot send), the signed-in person is the owner, the admin included - inside `runAsSystem` it is left alone |
+| `update` | The owner field and `@access(admin)` fields take the **row's current value** (the sent value is ignored, also as the key of a relation joined on them, and they are not erased even with `@dynamicupdate(false)`). A `@readonly` owner stays as it is even when the admin updates |
 | `findAll`, conditional delete and conditional update at `owner` | Admin only (rows cannot be checked one by one) - and, at `owner\|MANAGER`, a MANAGER |
 | `owner` level but `@owner` does not resolve | Build warning (DSL_WARN) + admin only at run time (search is 403). So in layered for `@owner(customerId)` with `customer: Customer @ManyToOne` - only ddd and hexagonal hold the identity as a field, and the warning says what to write: `customerId: long @db(customer_customer_id)` + `customer: Customer @ManyToOne @joinBy(customerId)` |
 | A call that is not signed in (including outside a request, WebFlux, gRPC, `@Async`) | **Visitor** - fail-closed |
@@ -3013,7 +3013,7 @@ password: string(255)! @password      # long enough for the hash (PBKDF2 is abou
   stops. Where your own code hashes the value, write `@writeonly` on the DTO field instead.
 - It does not appear in responses, searches or DTO copies (same as `@writeonly`), and is optional in TypeScript.
 - Both marks hold for every DTO field that stands for the entity's: one the DTO declares again for a check of the request (`password: string(100)! @length(min=8)`),
-  and one that reads a `@writeonly` value through a relation (`card: string @ref(member.cardNo)`). The mark need not be repeated.
+  and one that reads a `@writeonly` value, or any value through a `@writeonly` relation or value object (`card: string @ref(member.cardNo)`). The mark need not be repeated.
 - `@jsonignore` is not carried over, as it leaves a field out of the request too: a DTO that declares such a field again shows it, with a DSL warning.
   Write `@writeonly` on the DTO field to read it and not show it, `@jsonignore` to leave it out of both.
 - If `@login` and `@password` are together, `authenticate(login, password)` is generated in the CoreService and the use case - it returns the row, or

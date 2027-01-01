@@ -543,6 +543,7 @@ public class LayeredLifecycleTest {
             "*/",
             "@Transactional",
             "public DeviceDTO approve(Long deviceId) {",
+            "ACCESS.require(currentUser, \"approve\");",
             "Device entity = helper.getDevice().findById(deviceId)",
             ".orElseThrow(() -> new EntityNotFoundException(\"Device \" + deviceId + \" not found\"));",
             "accessWrite(entity, \"approve\");",
@@ -622,7 +623,7 @@ public class LayeredLifecycleTest {
         // The delete guard by id, after the access check and before the delete; by search, every row first.
         assertTrue(
                 service.contains(lines(
-                        "helper.getDevice().findById(deviceId).ifPresent(e -> accessWrite(e, \"delete\"));",
+                        "accessDelete(helper.getDevice().findById(deviceId).orElse(null));",
                         "helper.getDevice().findById(deviceId).ifPresent(this::checkDeletable);",
                         "helper.getDevice().findById(deviceId).ifPresent(helper.getDevice()::delete);")),
                 service);
@@ -696,6 +697,7 @@ public class LayeredLifecycleTest {
                 service.contains(lines(
                         "@Transactional",
                         "public DeviceDTO approve(Long deviceId) {",
+                        "ACCESS.require(currentUser, \"approve\");",
                         "Device entity = helper.getDevice().findById(deviceId).map(this::loaded)",
                         ".orElseThrow(() -> new EntityNotFoundException(\"Device \" + deviceId + \" not found\"));",
                         "accessWrite(entity, \"approve\");",
@@ -713,7 +715,7 @@ public class LayeredLifecycleTest {
                 service);
         assertTrue(
                 service.contains(lines(
-                        "helper.getDevice().findById(deviceId).ifPresent(e -> accessWrite(e, \"delete\"));",
+                        "accessDelete(helper.getDevice().findById(deviceId).orElse(null));",
                         "helper.getDevice().findById(deviceId).ifPresent(this::checkDeletable);",
                         "deleteRow(deviceId);")),
                 service);
@@ -735,6 +737,7 @@ public class LayeredLifecycleTest {
                 service.contains(lines(
                         "*/",
                         "public DeviceDTO approve(String deviceId) {",
+                        "ACCESS.require(currentUser, \"approve\");",
                         "Device entity = helper.getDevice().findById(deviceId).filter(e -> e.getRetiredAt() == null)",
                         ".orElseThrow(() -> new NotFoundException(\"Device \" + deviceId + \" not found\"));",
                         "accessWrite(entity, \"approve\");",
@@ -767,6 +770,7 @@ public class LayeredLifecycleTest {
                 service.contains(lines(
                         "@Transactional",
                         "open fun approve(deviceId: Long): DeviceDTO? {",
+                        "ACCESS.require(currentUser, \"approve\")",
                         "val entity = helper.device.findById(deviceId)",
                         ".orElseThrow { EntityNotFoundException(\"Device \" + deviceId + \" not found\") }",
                         "accessWrite(entity, \"approve\")",
@@ -833,6 +837,7 @@ public class LayeredLifecycleTest {
                 service.contains(lines(
                         "*/",
                         "public open fun approve(deviceId: String): DeviceDTO? {",
+                        "ACCESS.require(currentUser, \"approve\")",
                         "val entity = helper.device.findById(deviceId).filter { e -> e.retiredAt == null }",
                         ".orElseThrow { NotFoundException(\"Device \" + deviceId + \" not found\") }",
                         "accessWrite(entity, \"approve\")",

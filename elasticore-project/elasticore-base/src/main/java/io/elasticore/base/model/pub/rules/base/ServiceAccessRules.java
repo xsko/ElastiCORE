@@ -664,7 +664,7 @@ public class ServiceAccessRules implements CodeRules {
         // what anyone else sends, and the key beside it says the stored row.
         List<String> cleared = new ArrayList<String>();
         Map<String, String> storedKeys = new LinkedHashMap<String, String>();
-        for (FieldSpec f : adminOnly) {
+        for (FieldSpec f : e.allFields()) {
             for (Map.Entry<String, String> key : e.relationKeys(f.name()).entrySet()) {
                 String row = getter(kt, "entity", f.name());
                 FieldSpec joined = joinedOn(e, f, key.getValue());
@@ -676,6 +676,8 @@ public class ServiceAccessRules implements CodeRules {
                                         ? row + "?." + key.getValue()
                                         : row + " == null ? null : " + getter(false, row, key.getValue()));
             }
+        }
+        for (FieldSpec f : adminOnly) {
             if (e.leftOutOfDto(f.name())) continue;
             if (!heldAsAnother(e, f, c)) {
                 sentAdminOnly.add(f);
@@ -688,12 +690,13 @@ public class ServiceAccessRules implements CodeRules {
 
         // The slots.
         c.varLine("accessFindAll", stmt(kt, "accessAll(\"read\")"))
-         .varLine("accessDeleteBySearch", stmt(kt, "accessAll(\"delete\")"))
-         .varLine("accessSearch", stmt(kt, "accessSearch(searchDTO)"))
-         .varLine("accessFindById", kt ? ".filter { readable(it) }" : ".filter(this::readable)")
-         .varLine("accessCreate", stmt(kt, "accessCreate(dto)"))
-         .varLine("accessUpdate", stmt(kt, "accessUpdate(entity, dto)"))
-         .varLine("accessUpdateAll", stmt(kt, "accessUpdateAll(dto)"));
+                .varLine("accessDeleteBySearch", stmt(kt, "accessAll(\"delete\")"))
+                .varLine("accessSearch", stmt(kt, "accessSearch(searchDTO)"))
+                .varLine("accessFindById", kt ? ".filter { readable(it) }" : ".filter(this::readable)")
+                .varLine("accessRead", stmt(kt, "ACCESS.require(currentUser, \"read\")"))
+                .varLine("accessCreate", stmt(kt, "accessCreate(dto)"))
+                .varLine("accessUpdate", stmt(kt, "accessUpdate(entity, dto)"))
+                .varLine("accessUpdateAll", stmt(kt, "accessUpdateAll(dto)"));
         // JPA, whose update by search hands on a Specification: ahead of the application's condition (searchCondition).
         c.varLine("accessUpdateBySearch", stmt(kt, "accessAll(\"update\")"));
         // A MyBatis service hands the owner to the mapper, whose XML compares it;
@@ -703,9 +706,7 @@ public class ServiceAccessRules implements CodeRules {
         else c.var("accessSpecOpen", "ownedOnly(").var("accessSpecClose", ")");
         String repo = orDefault(c.varValue("cmdRef"), "repository");
         String id = orDefault(c.varValue("pkDtoInfo2"), pk == null ? "id" : pk.name());
-        c.varLine("accessDelete", kt
-                ? String.format("%s.findById(%s).ifPresent { accessWrite(it, \"delete\") }", repo, id)
-                : String.format("%s.findById(%s).ifPresent(e -> accessWrite(e, \"delete\"));", repo, id));
+        c.varLine("accessDelete", stmt(kt, String.format("accessDelete(%s.findById(%s).orElse(null))", repo, id)));
 
         String policy = policyArguments(e).literal();
         String ownerRead = owner == null ? "null" : getter(kt, "entity", owner.name());
@@ -824,6 +825,21 @@ public class ServiceAccessRules implements CodeRules {
         }
         m.end();
 
+        // ---- delete: who may not is told the same whether the row is there or not
+        m.add(
+                "/** Who may delete no row is refused before it is said whether there is one; a missing row is as another's. */");
+        m.fun("accessDelete", "entity: " + entity + "?", entity + " entity")
+                .stmt("ACCESS.require(currentUser, \"delete\")");
+        String whose = owner == null
+                ? "null"
+                : kt ? "entity?." + owner.name() : "entity == null ? null : " + getter(false, "entity", owner.name());
+        m.add("    if (!ACCESS.owns(currentUser, \"delete\", %s))", whose)
+                .add(
+                        kt ? "        throw %s(\"%s not found\")" : "        throw new %s(\"%s not found\");",
+                        orDefault(c.varValue("notFoundException"), "EntityNotFoundException"),
+                        entity);
+        m.end();
+
         // ---- create: the owner is whoever is signed in, unless the administrator says otherwise
         m.fun("accessCreate", "dto: " + dto, dto + " dto")
          .stmt("ACCESS.require(currentUser, \"create\")");
@@ -854,7 +870,7 @@ public class ServiceAccessRules implements CodeRules {
             }
         }
         if (!cleared.isEmpty() || !storedKeys.isEmpty()) {
-            m.add("    // Which row it points at is the administrator's to say.");
+            m.add("    // Which row it points at is not this caller's to say.");
             m.add("    if (!ACCESS.isAdmin(currentUser)) {");
             for (String name : cleared) setNull(m, kt, name);
             for (String name : storedKeys.keySet()) setNull(m, kt, name);
@@ -939,8 +955,9 @@ public class ServiceAccessRules implements CodeRules {
 
         // ---- update one row: what the caller may not change is what the row holds
         m.fun("accessUpdate", "entity: " + entity + "?, dto: " + dto, entity + " entity, " + dto + " dto")
-         .add(kt ? "    if (entity == null) return" : "    if (entity == null) return;")
-         .stmt("accessWrite(entity, \"update\")");
+                .stmt("ACCESS.require(currentUser, \"update\")")
+                .add(kt ? "    if (entity == null) return" : "    if (entity == null) return;")
+                .stmt("accessWrite(entity, \"update\")");
         List<FieldSpec> kept = new ArrayList<FieldSpec>(sentAdminOnly);
         if (ownerSent && !ownerIsKey) kept.add(owner);
         boolean keeps = !kept.isEmpty() || !cleared.isEmpty() || !storedKeys.isEmpty();

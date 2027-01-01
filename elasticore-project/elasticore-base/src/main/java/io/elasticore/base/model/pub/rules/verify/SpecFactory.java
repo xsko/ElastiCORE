@@ -2739,16 +2739,23 @@ public final class SpecFactory {
 
     /**
      * The DTO's properties that say which row a relation of @access(admin) points at: its flattened key (teamTeamId), or a
-     * field of the DTO's own that names it (@ref(team.teamId)). None where the entity holds the relation by an identity
-     * field, which has the mark itself (IdReferences).
+     * field of the DTO's own that names it (@ref(team.teamId)). The same for a relation joined on a field that is the
+     * owner or the administrator's: the mapper writes that field from them. None where the entity holds the relation by an
+     * identity field, which has the mark itself (IdReferences).
      */
     private static void guardedRelations(
             EntitySpec spec, Entity entity, io.elasticore.base.model.dto.DataTransfer view, ECoreModel model) {
         io.elasticore.base.model.core.ListMap<String, Field> stored = entity.getAllFieldListMap();
         io.elasticore.base.model.core.ListMap<String, Field> shown = view.getAllFieldListMap();
         if (stored == null || shown == null) return;
+        String owner = entity.getMetaInfo().getMetaAnnotationValue("owner");
         for (Field relation : stored.getList()) {
-            if (!GuardMarks.adminOnly(relation) || relation.getTypeInfo().isBaseType()) continue;
+            if (relation.getTypeInfo() == null || relation.getTypeInfo().isBaseType()) continue;
+            Field joined = joinField(relation, stored);
+            boolean saysAGuardedField = joined != null
+                    && (GuardMarks.adminOnly(joined)
+                            || (owner != null && joined.getName().equals(owner.trim())));
+            if (!saysAGuardedField && !GuardMarks.adminOnly(relation)) continue;
             if (relation.getTypeInfo().isList()) continue;
             Entity target = SortablePaths.entityNamed(relation.getTypeInfo().getDefaultTypeName(), model);
             if (target == null || target.getMetaInfo().hasMetaAnnotation("embeddable")) continue;

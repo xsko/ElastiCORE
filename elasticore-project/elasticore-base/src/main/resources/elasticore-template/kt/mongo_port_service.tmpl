@@ -117,6 +117,7 @@ open class ${className}(
      * Finds a ${entityClassName} by its identifier.
      */
     public open fun findById(${pkDtoDefine}): Optional<${dtoClassName}> {
+        ${accessRead}
         return ${cmdRef}.findById(${pkDtoInfo2})
                 ${accessFindById}
                 .map { row -> shown(row, ${mapperName}.toDTO(row, MappingContext.withGuard(2))!!) }

@@ -1,0 +1,68 @@
+# A relation joined on a field somebody guards: its key says that field too, by whatever name a request sends it.
+entity:
+  Patron:
+    meta: entity @root @editable @expose(20)
+    fields:
+      patronId: long @id @sequence
+      name:     string(30)
+
+  Journal:
+    meta: entity @root @editable @expose(20) @owner(patronId) @access(read=owner, create=user, update=owner, delete=owner)
+    fields:
+      journalId: long @id @sequence
+      patronId:  long
+      patron:    Patron @ManyToOne @joinBy(patronId)
+      title:     string(30)
+
+  Diary:
+    meta: entity @root @editable @expose(20) @owner(patronId) @access(read=owner, create=user, update=owner, delete=owner) -- its DTO names the key its own way
+    fields:
+      diaryId:  long @id @sequence
+      patronId: long
+      patron:   Patron @ManyToOne @joinBy(patronId)
+      title:    string(30)
+
+  Logbook:
+    meta: entity @root @editable @expose(20) @owner(patronId) @access(read=owner, create=user, update=owner, delete=owner) -- the owner is the server's
+    fields:
+      logbookId: long @id @sequence
+      patronId:  long @readonly
+      patron:    Patron @ManyToOne @joinBy(patronId)
+      title:     string(30)
+
+  Fealty:
+    meta: entity @root @editable @expose(20) @owner(patronId) @access(read=user, create=user, update=owner, delete=owner) -- keyed by its owner
+    fields:
+      patronId: long @id
+      patron:   Patron @ManyToOne @joinBy(patronId)
+      title:    string(30)
+
+  Crest:
+    meta: entity @root @editable @expose(20) @owner(makerId) @access(read=public, create=user, update=owner, delete=owner) -- keyed by a relation, and another field says whose it is
+    fields:
+      patronId: long @id
+      patron:   Patron @ManyToOne @joinBy(patronId)
+      makerId:  long @readonly
+      title:    string(30)
+
+  Roster:
+    meta: entity @root @editable @expose(20) @access(read=user, create=user, update=user, delete=admin)
+    fields:
+      rosterId: long @id @sequence
+      keeperNo: long @access(admin)
+      keeper:   Patron @ManyToOne @joinBy(keeperNo)
+      title:    string(30)
+
+  Chit:
+    meta: entity @root @editable @expose(20) -- nobody is asked who they are, and the field is the server's
+    fields:
+      chitId:   long @id @sequence
+      drawerNo: long @readonly
+      drawer:   Patron @ManyToOne @joinBy(drawerNo)
+      title:    string(30)
+
+dto:
+  DiaryDTO:
+    meta: dto @template(Diary)
+    fields:
+      whose: long @ref(patron.patronId)

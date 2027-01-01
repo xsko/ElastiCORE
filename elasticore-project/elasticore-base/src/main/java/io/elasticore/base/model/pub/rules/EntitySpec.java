@@ -357,7 +357,10 @@ public final class EntitySpec {
     private final java.util.Map<String, java.util.Map<String, String>> relationKeys =
             new java.util.HashMap<String, java.util.Map<String, String>>();
 
-    /** Registers a property of the entity's DTO that holds a key field of the row an @access(admin) relation points at. */
+    /**
+     * Registers a property of the entity's DTO that holds a key field of the row a relation points at, where who it is is not
+     * everyone's to say: the relation is @access(admin), or joined on the owner or on a field that is.
+     */
     public EntitySpec knownRelationKey(String relation, String dtoField, String keyField) {
         java.util.Map<String, String> keys = relationKeys.get(relation);
         if (keys == null) {

@@ -217,6 +217,9 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
             String references = DddReferenceRules.checkAfter(c, e, cmd);
             if (kotlin) {
                 m.append(String.format("    open fun %s(%s): %s? {%n", cmd.name(), serviceParams(e, cmd, c.syntax()), dto));
+                // Who may give it to no row is told so before it is said whether this one is there.
+                if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.guarded(e))
+                    m.append(String.format("        ACCESS.require(currentUser, \"%s\")%n", cmd.name()));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command)\n");
                 m.append(String.format("        val entity = %s.findById(%s)%n", repo, RuleText.keyName(e, pk)))
                         .append(String.format(
@@ -250,6 +253,8 @@ public class DddCommandRules implements CodeRules, io.elasticore.base.model.pub.
                 m.append("    }");
             } else {
                 m.append(String.format("    public %s %s(%s) {%n", dto, cmd.name(), serviceParams(e, cmd, c.syntax())));
+                if (io.elasticore.base.model.pub.rules.base.ServiceAccessRules.guarded(e))
+                    m.append(String.format("        ACCESS.require(currentUser, \"%s\");%n", cmd.name()));
                 if (cmd.dtoName() != null) m.append("        BeanValidation.validate(command);\n");
                 m.append(String.format(
                                 "        %s entity = %s.findById(%s)%n", e.getName(), repo, RuleText.keyName(e, pk)))
