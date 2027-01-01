@@ -406,6 +406,12 @@ public final class MyBatisSql {
         boundMembers = members == null ? null : java.util.Collections.unmodifiableSet(new java.util.HashSet<String>(members));
     }
 
+    /** Whether the domain rules make the entity a member: its root reads and writes it, and it has no repository. */
+    public static boolean isBoundMember(String entityName) {
+        java.util.Set<String> members = boundMembers;
+        return members != null && members.contains(entityName);
+    }
+
     /** Whether the domain being written is bound into aggregates by the domain rules. */
     public static boolean aggregatesBound() {
         return boundMembers != null;

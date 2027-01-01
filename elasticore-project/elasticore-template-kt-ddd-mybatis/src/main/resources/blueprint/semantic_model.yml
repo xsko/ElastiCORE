@@ -175,6 +175,21 @@ datasets:
     nonportable_extensions:
       - vendor_name: ELASTICORE
         data: {"entity": "Reading", "domain": "catalog"}
+  - name: Credential
+    source: shop_credential
+    primary_key: [user_id]
+    fields:
+      - name: user_id
+        expression:
+          sql: "user_id"
+        datatype: String
+      - name: secret
+        expression:
+          sql: "secret"
+        datatype: String
+    nonportable_extensions:
+      - vendor_name: ELASTICORE
+        data: {"entity": "Credential", "domain": "shop"}
   - name: Category
     source: shop_category
     primary_key: [cat_id]

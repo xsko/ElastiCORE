@@ -145,6 +145,14 @@ entity:
       lines: List<QuoteLine> @OneToMany(mappedBy="quote") @dtype(List<QuoteLineDTO>)
       labels: List<QuoteLabel> @OneToMany(mappedBy="quote") @dtype(List<QuoteLabelDTO>)
 
+  # A table only code of its own reads and writes: the mapper and the helper's getter
+  # (ShopRepositoryHelper.getCredential()), no service, no API and no TypeScript (@repository).
+  Credential:
+    meta: entity @repository
+    fields:
+      userId: string(20) @id
+      secret: string(255)!
+
   QuoteLine:
     meta: entity @aggregate(Quote) @dto -- quote line
     fields:

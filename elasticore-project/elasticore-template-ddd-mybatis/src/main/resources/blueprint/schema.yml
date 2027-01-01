@@ -53,6 +53,14 @@ entities:
       parentCategory: Category @foreignKey(parent_category_cat_id) -- Category entity relationship
       subCategories: List<Category> @relation(mappedBy="parentCategory") -- List<Category> entity relationship
 
+  Credential:
+    meta: entity @java(io.elasticore.sample.dddmybatis.shop.domain.model.Credential)
+    table: shop_credential
+    java: io.elasticore.sample.dddmybatis.shop.domain.model.Credential
+    fields:
+      userId: string(20) @Column(name = "user_id", length = 20) @Id
+      secret: string(255) @Column(name = "secret", length = 255)
+
   Customer:
     meta: entity @extend(AuditEntity) @java(io.elasticore.sample.dddmybatis.shop.domain.model.Customer)
     table: shop_customer

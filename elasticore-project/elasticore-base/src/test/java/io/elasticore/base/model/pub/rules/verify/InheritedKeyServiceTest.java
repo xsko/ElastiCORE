@@ -420,8 +420,7 @@ public class InheritedKeyServiceTest {
         assertFalse(refused.log.contains("[Supplier] @expose gives it"), refused.log);
         // Over JPA it is served, and nothing is said.
         assertFalse(run(PLAIN, "java", "layered", "jpa", "").log.contains("gives it no repository"), "JPA");
-        // A child with @repository alone: MongoDB names it too (MyBatis has its own warning for @repository); JPA
-        // writes it.
+        // A child with @repository alone: MongoDB and MyBatis name it too; JPA writes it.
         Run repositoryOnly = run(REPOSITORY_ONLY, "java", "layered", "mongo", "");
         assertContains(
                 repositoryOnly.log,
@@ -431,9 +430,12 @@ public class InheritedKeyServiceTest {
         assertFalse(repositoryOnly.file("CrmRepositoryHelper.java").contains("MemoRepository"), "mongo");
         assertTrue(repositoryOnly.file("CrmRepositoryHelper.java").contains("OtherRepository"), "mongo");
         Run mybatis = run(REPOSITORY_ONLY, "java", "layered", "mybatis", "");
-        assertContains(mybatis.log, "[Memo] @repository is not written under mode: mybatis yet");
-        assertFalse(mybatis.log.contains("[Memo] @repository gives it"), mybatis.log);
-        // Its advice, @service, gives such a child no repository over MyBatis either.
+        assertContains(
+                mybatis.log,
+                "[Memo] @repository gives it no repository, service or controller over mode: mybatis: its key memoId is"
+                        + " Keyed's");
+        assertFalse(mybatis.file("CrmRepositoryHelper.java").contains("MemoRepository"), "mybatis");
+        assertTrue(mybatis.file("CrmRepositoryHelper.java").contains("OtherRepository"), "mybatis");
         assertContains(
                 run(
                                 REPOSITORY_ONLY.replace("@repository @extend", "@service @extend"),

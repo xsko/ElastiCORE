@@ -115,6 +115,8 @@ public class MyBatisMapperRules implements CodeRules {
          .var("className", "%sRepository", entity)
          .var("keyType", keyType);
 
+        if (!serviced) describe(c, e);
+
         c.slot("inboundFinders");
         if (c.syntax() == io.elasticore.base.model.pub.rules.Syntax.KOTLIN) {
             kotlinRepository(c, e, serviced, keyType);
@@ -196,6 +198,45 @@ public class MyBatisMapperRules implements CodeRules {
             }
         }
         c.var("conditionTest", test.length() == 0 ? "false" : test.toString());
+    }
+
+    /**
+     * What the comment of a mapper without a service says: whose code reads and writes the rows, and for @repository what
+     * that code sets, since a mapper writes the row as it is - the key of a @genid, the times and who wrote, the index of
+     * an encrypted field. The generated service sets them for an entity that has one, a JPA listener over JPA.
+     */
+    private static void describe(SourceCode c, EntitySpec e) {
+        c.var("setBefore", "");
+        if (!e.hasMeta("repository")) {
+            c.var(
+                    "mapperOf",
+                    "%s, which has no service of its own: its\n"
+                            + " * rows are read and written with the entity that holds them.",
+                    e.getName());
+            return;
+        }
+        c.var(
+                "mapperOf",
+                "%s (@repository): your own code reads\n * and writes its rows, and it has no service and no API.",
+                e.getName());
+        List<String> names = new ArrayList<String>();
+        for (FieldSpec f : MyBatisSql.fields(e)) {
+            boolean key = f == e.pkField() && MyBatisSql.genIdExpression(f) != null;
+            if (key
+                    || MyBatisSql.createdDate(f)
+                    || MyBatisSql.lastModifiedDate(f)
+                    || MyBatisSql.createdBy(f)
+                    || MyBatisSql.lastModifiedBy(f)) names.add(f.name());
+        }
+        boolean indexed =
+                !io.elasticore.base.model.pub.rules.base.EncryptRules.indexes(e).isEmpty();
+        if (names.isEmpty() && !indexed) return;
+        String calls = "calls indexEncrypted()";
+        c.var(
+                "setBefore",
+                "\n * It writes the row as it is. Your code %s before an insert or an\n * update%s.\n *",
+                names.isEmpty() ? calls : "sets " + String.join(", ", names),
+                names.isEmpty() || !indexed ? "" : ", and " + calls);
     }
 
     /**

@@ -6074,9 +6074,7 @@ public final class RulesGenRunner {
                 && (persistence() == RulesConfig.Persistence.MYBATIS
                         || persistence() == RulesConfig.Persistence.MONGO)) {
             relateMyBatisEarly(spec);
-            // MyBatis says its own "@repository is not written under mode: mybatis yet" for a repository-only child.
-            boolean repositoryNamed = repositoryOnly && persistence() == RulesConfig.Persistence.MONGO;
-            if ((serviced || repositoryNamed) && !hasPk && spec.abstractEntityAbove() == null) {
+            if ((serviced || repositoryOnly) && !hasPk && spec.abstractEntityAbove() == null) {
                 sayInheritedKeyNotServed(spec, exposed ? "expose" : serviced ? "service" : "repository");
             }
         }
@@ -6284,14 +6282,18 @@ public final class RulesGenRunner {
                             + " entities; test the MyBatis service against a database instead.",
                     model.getInternalDomainName()));
         }
-            if (repositoryOnly) {
-                io.elasticore.base.util.ConsoleLog.storeLog(
-                        "DSL_WARN",
-                        String.format(
-                                "[%s] @repository is not written under mode: mybatis yet - no mapper is generated for it;"
-                                        + " give it @service, or write a mapper of your own",
-                                name));
-            }
+        // @repository: the mapper alone, written with the domain as a member's is.
+        if (repositoryOnly && io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.isBoundMember(name)) {
+            io.elasticore.base.util.ConsoleLog.storeLog(
+                    "DSL_WARN",
+                    String.format(
+                            "[%s] @repository gives a member of an aggregate no mapper of its own: %s is read and written"
+                                    + " through its root",
+                            name, name));
+        } else if (repositoryOnly && hasPk) {
+            spec.config(io.elasticore.base.model.pub.rules.mybatis.MyBatisMapperRules.SERVICED_CONFIG, "false");
+            mybatisMapped.add(spec);
+        }
             // A member of a bound aggregate is its root's to write (hasOwnService).
             serviced = serviced && io.elasticore.base.model.pub.rules.mybatis.MyBatisSql.hasOwnService(name);
             exposed = exposed && serviced;
@@ -6778,7 +6780,7 @@ public final class RulesGenRunner {
 
     /**
      * What an entity cannot have a repository with. Asked where one is written: a member under ddd or hexagonal gets none,
-     * nor does @repository over MyBatis, whatever the DSL says of them.
+     * whatever the DSL says of it.
      */
     private void repositoryWritten(EntitySpec spec) {
         if (persistence() != RulesConfig.Persistence.MONGO) LanguageWords.queriesOf(spec, kotlin);
