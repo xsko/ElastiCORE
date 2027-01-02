@@ -469,8 +469,8 @@ public class ServiceAccessRules implements CodeRules {
                 e.domainClassName(), e.getName(), f.name(), trim(f.dslValue("ref"))));
     }
 
-    /** Whether a DTO field's @ref(relation.field) reads a field marked @password. */
-    static boolean refsAPassword(EntitySpec e, FieldSpec f) {
+    /** Whether a DTO field's @ref(relation.field) reads a field marked @password (the contract tests ask it too). */
+    public static boolean refsAPassword(EntitySpec e, FieldSpec f) {
         String[] path = String.valueOf(f.dslValue("ref")).split("\\.", -1);
         List<io.elasticore.base.model.entity.Entity> through = refThrough(e, f);
         if (through.isEmpty() || through.size() != path.length - 1) return false;

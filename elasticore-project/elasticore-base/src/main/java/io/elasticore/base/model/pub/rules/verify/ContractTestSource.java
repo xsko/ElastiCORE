@@ -2,7 +2,9 @@ package io.elasticore.base.model.pub.rules.verify;
 
 import io.elasticore.base.model.ECoreModel;
 import io.elasticore.base.model.ModelComponentItems;
+import io.elasticore.base.model.core.Annotation;
 import io.elasticore.base.model.entity.Entity;
+import io.elasticore.base.model.entity.Field;
 import io.elasticore.base.model.pub.rules.EntitySpec;
 import io.elasticore.base.model.pub.rules.EnumSpec;
 import io.elasticore.base.model.pub.rules.EnumValues;
@@ -247,6 +249,7 @@ final class ContractTestSource {
         List<EntityTests> planned = new ArrayList<EntityTests>();
         privacySkipped.clear();
         exportSkipped.clear();
+        answerSkipped.clear();
         boolean asks = false;
         for (EntitySpec e : own) {
             if (!testable(e)) continue;
@@ -266,12 +269,17 @@ final class ContractTestSource {
             t.access(principal, noPrincipal);
             callers |= t.accessTests > 0;
         }
+        // The sign-in's answers, where the support class signs callers in: those of the entity they sign in as.
+        if (callers) {
+            for (EntityTests t : planned) t.signInAnswers(principal);
+        }
         List<Source> out = new ArrayList<Source>();
         boolean guarded = false;
         boolean access = false;
         boolean system = false;
         Privacy privacy = new Privacy(privacySkipped);
         Export export = new Export(exportSkipped);
+        Answers answers = new Answers(answerSkipped);
         // Nobody signed in: the rows of an @owner entity are made by the application itself, without their owner.
         Map<String, String[]> unowned = new LinkedHashMap<String, String[]>();
         for (EntityTests t : planned) {
@@ -284,9 +292,14 @@ final class ContractTestSource {
             privacy.stored |= t.storedTests;
             privacy.decrypted |= t.decryptedTests;
             privacy.puts |= t.putTests > 0;
-            export.tests |= t.exportTests > 0 || t.exportAccessTests > 0;
+            export.tests |= t.exportTests > 0 || t.exportAccessTests > 0 || t.answerExportTests > 0;
+            export.compared |= t.exportTests > 0 || t.exportAccessTests > 0;
             export.masked |= t.maskedExportTests;
             export.access |= t.exportAccessTests > 0;
+            answers.tests |= t.answerTests > 0;
+            answers.reads |= t.answerReads;
+            answers.signIn |= t.signInAnswerTests > 0;
+            answers.file |= t.answerExportTests > 0;
             if (principal == null) withoutOwner(t, unowned);
             Source src =
                     new Source(t.e.getName() + "ContractTest", t.render(pkg, support, Groups.FULL), t.tests.size());
@@ -319,7 +332,8 @@ final class ContractTestSource {
                                 guarded ? principal : null,
                                 a,
                                 privacy,
-                                export),
+                                export,
+                                answers),
                         0,
                         true));
         return out;
@@ -348,20 +362,27 @@ final class ContractTestSource {
         /** The cases of @access sent to the batch endpoints: tests inside those of @access. */
         static final int BATCH = 32;
 
+        /**
+         * The tests of what no answer shows (@password, @writeonly, @nooutput): one group - the sign-in's among
+         * them, which are inside those of @access too, and the export's, inside those of the export.
+         */
+        static final int ANSWER_GUARD = 64;
+
         /** Everything a test class holds. */
-        static final int FULL = ALL | READ_BACK | EXPORT_ACCESS | BATCH;
+        static final int FULL = ALL | READ_BACK | EXPORT_ACCESS | BATCH | ANSWER_GUARD;
 
         /**
-         * The groups left out, tried in this order: the fewest first, so the most tests are kept. The cases sent
-         * to the export and to the batch endpoints go first, then the read-back (lines of tests, not tests), then
-         * the older groups; the read-back needs no saying where the tests of @access are left out.
+         * The groups left out, tried in this order: the fewest first, so the most tests are kept. The tests of
+         * what no answer shows go first, then the cases sent to the export and to the batch endpoints, then the
+         * read-back (lines of tests, not tests), then the older groups; the read-back needs no saying where the
+         * tests of @access are left out.
          */
         static final int[] LEFT_OUT = leftOut();
 
         /**
-         * The sets of the tests a class may be written without, each of the older ones with every set of the two
-         * newest groups (those inside the tests of @access) added to it, the plain one first: the class is then
-         * written with as many of them as the support class has the members of.
+         * The sets of the tests a class may be written without, each of the older ones with every set of the
+         * three newest groups added to it, the plain one first: the class is then written with as many of them as
+         * the support class has the members of.
          */
         private static int[] leftOut() {
             int[] older = {
@@ -381,7 +402,9 @@ final class ContractTestSource {
             Set<Integer> sets = new LinkedHashSet<Integer>();
             for (int set : older) {
                 for (int inside : new int[] {0, EXPORT_ACCESS, BATCH, EXPORT_ACCESS | BATCH}) {
-                    if ((set | inside) != 0) sets.add(set | inside);
+                    for (int answers : new int[] {0, ANSWER_GUARD}) {
+                        if ((set | inside | answers) != 0) sets.add(set | inside | answers);
+                    }
                 }
             }
             int[] out = new int[sets.size()];
@@ -416,6 +439,7 @@ final class ContractTestSource {
             if ((groups & READ_BACK) != 0 && (groups & ACCESS) == 0) {
                 parts.add("the read-backs of the refused writes of @access");
             }
+            if ((groups & ANSWER_GUARD) != 0) parts.add("the tests of what no answer shows");
             if (parts.isEmpty()) return null;
             String last = parts.remove(parts.size() - 1);
             return parts.isEmpty() ? last : String.join(", ", parts) + " and " + last;
@@ -430,19 +454,21 @@ final class ContractTestSource {
     private static void fallbacks(EntityTests t, String pkg, String support, Source src) {
         int present = (t.accessTests > 0 ? Groups.ACCESS : 0)
                 | (t.privacyTests > 0 ? Groups.PRIVACY : 0)
-                | (t.exportTests > 0 ? Groups.EXPORT : 0)
+                | (t.exportTests > 0 || t.answerExportTests > 0 ? Groups.EXPORT : 0)
                 | (t.readBackTests > 0 ? Groups.READ_BACK : 0)
                 | (t.exportAccessTests > 0 ? Groups.EXPORT_ACCESS : 0)
-                | (t.batchTests > 0 ? Groups.BATCH : 0);
+                | (t.batchTests > 0 ? Groups.BATCH : 0)
+                | (t.answerTests > 0 ? Groups.ANSWER_GUARD : 0);
         if (present == 0) return;
         for (int dropped : Groups.LEFT_OUT) {
             // Only sets of the groups there are; all of them - the largest - comes last.
             if ((dropped & ~present) != 0) continue;
             int kept = t.written(Groups.FULL & ~dropped).size();
-            // Without its tests of @access, a class has no read-back and no case of theirs left; without the export's,
-            // none of its.
+            // Without its tests of @access, a class has no read-back and no case of theirs left - nor a test of what
+            // no answer shows where the sign-in's are all it has; without the export's, none of its.
             int gone = dropped;
             if ((dropped & Groups.ACCESS) != 0) gone |= Groups.READ_BACK | Groups.EXPORT_ACCESS | Groups.BATCH;
+            if ((dropped & Groups.ACCESS) != 0 && t.answerTests == t.signInAnswerTests) gone |= Groups.ANSWER_GUARD;
             if ((dropped & Groups.EXPORT) != 0) gone |= Groups.EXPORT_ACCESS;
             String text =
                     (gone & present) == present && kept == 0 ? "" : t.render(pkg, support, Groups.FULL & ~dropped);
@@ -508,6 +534,12 @@ final class ContractTestSource {
         /** Some test of the export is written: the export, the search's rows, the checks of the file. */
         boolean tests;
 
+        /**
+         * Some of them are the export's own, or its cases of @access - not only the tests of what no answer shows: the
+         * file compared with the search, and elasticore.export.max-rows.
+         */
+        boolean compared;
+
         /** Some test checks a field masked in lists only (@Mask scope LIST) in the file: assertExportedMasked. */
         boolean masked;
 
@@ -517,6 +549,27 @@ final class ContractTestSource {
         final List<String> skipped;
 
         Export(List<String> skipped) {
+            this.skipped = new ArrayList<String>(skipped);
+        }
+    }
+
+    /** What the support class holds of what no answer shows: the members its tests call, and what is not tested and why. */
+    static final class Answers {
+        /** Some test of what no answer shows is written: assertShowsNone and its readers of an answer and a file. */
+        boolean tests;
+
+        /** Some of them read, search or update the row: read, search, put and assertUpdated. */
+        boolean reads;
+
+        /** Some of them ask the generated sign-in: signInAnswer. */
+        boolean signIn;
+
+        /** Some of them look in the export's file. */
+        boolean file;
+
+        final List<String> skipped;
+
+        Answers(List<String> skipped) {
             this.skipped = new ArrayList<String>(skipped);
         }
     }
@@ -544,6 +597,52 @@ final class ContractTestSource {
             this.declared = declared;
             this.skipped = new ArrayList<String>(skipped);
         }
+    }
+
+    /** The members of a list of values sent as a number, num("1"): the whole and decimal types a member may be. */
+    private static final Set<String> NUMBERS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "Long",
+            "long",
+            "Integer",
+            "int",
+            "Short",
+            "short",
+            "Byte",
+            "byte",
+            "BigInteger",
+            "BigDecimal",
+            "Double",
+            "double",
+            "Float",
+            "float"));
+
+    /** Jackson's annotations, by the name a dto: line may give them. */
+    private static final String JACKSON = "com.fasterxml.jackson.annotation.";
+
+    /** {@code [a.b.]Access.WRITE_ONLY}: the access a JsonProperty gives a value it only reads. */
+    private static final java.util.regex.Pattern WRITE_ONLY_ACCESS =
+            java.util.regex.Pattern.compile("^(?:[A-Za-z_$][A-Za-z0-9_$]*\\.)*Access\\.WRITE_ONLY$");
+
+    /**
+     * Whether JSON leaves the value out, so the export's file has no column of it: ignored (@jsonignore, @ignore), or
+     * told so by a native dto: line - JsonIgnore with no argument or true, JsonProperty whose access is WRITE_ONLY.
+     */
+    private static boolean outOfJson(Field f) {
+        if (f.hasAnnotation("jsonignore", "ignore")) return true;
+        Map<String, Annotation> map = f.getAnnotationMap();
+        if (map == null) return false;
+        for (Map.Entry<String, Annotation> en : map.entrySet()) {
+            if (!en.getKey().contains("dto:") || en.getKey().contains("jpa:")) continue;
+            String line = String.valueOf(en.getValue());
+            Map<String, String> ignore = MaskedFields.argumentsOf(line, JACKSON + "JsonIgnore");
+            if (ignore != null && (ignore.isEmpty() || (ignore.size() == 1 && "true".equals(ignore.get("value")))))
+                return true;
+            Map<String, String> property = MaskedFields.argumentsOf(line, JACKSON + "JsonProperty");
+            if (property != null
+                    && property.get("access") != null
+                    && WRITE_ONLY_ACCESS.matcher(property.get("access")).matches()) return true;
+        }
+        return false;
     }
 
     // ---- what a kept support class holds -----------------------------------------------
@@ -610,7 +709,9 @@ final class ContractTestSource {
         "assertSameRows",
         "assertWritten",
         "assertTooManyRows",
-        "assertExportedMasked"
+        "assertExportedMasked",
+        "assertShowsNone",
+        "signInAnswer"
     };
 
     /**
@@ -755,6 +856,14 @@ final class ContractTestSource {
         if (!exportSkipped.contains(why)) exportSkipped.add(why);
     }
 
+    /** What the generator knew it cannot test of what no answer shows: for the support class's comment. */
+    private final List<String> answerSkipped = new ArrayList<String>();
+
+    private void answerSkip(String why) {
+        skip(why);
+        if (!answerSkipped.contains(why)) answerSkipped.add(why);
+    }
+
     /** The domain's support class: ShopContractSupport. */
     static String supportClassName(String domainName, List<EntitySpec> own) {
         return classNameOf(domainName, own) + "ContractSupport";
@@ -893,13 +1002,18 @@ final class ContractTestSource {
         return dot >= 0 ? t.substring(dot + 1) : t;
     }
 
-    /** What the request names the field by: @json / @jsonproperty, a native @JsonProperty's name, or its own. */
+    /**
+     * What the request names the field by: @json / @jsonproperty, a native @JsonProperty's name, or its own. A name in
+     * quotes is taken as written - the DTO reads it under that name alone, a dash or a dot in it too; one without (a
+     * constant) only where it is an identifier.
+     */
     private static String json(FieldSpec f) {
         String named = io.elasticore.base.model.pub.rules.base.DtoBaseRules.jsonName(f);
         if (named != null) {
             String n = named.trim();
-            if (n.length() >= 2 && (n.charAt(0) == '"' || n.charAt(0) == '\'')) n = n.substring(1, n.length() - 1);
-            if (!n.isEmpty() && n.matches("[A-Za-z_][A-Za-z0-9_]*")) return n;
+            boolean quoted = n.length() >= 2 && (n.charAt(0) == '"' || n.charAt(0) == '\'');
+            if (quoted) n = n.substring(1, n.length() - 1);
+            if (!n.isEmpty() && (quoted || n.matches("[A-Za-z_][A-Za-z0-9_]*"))) return n;
         }
         return f.name();
     }
@@ -1232,6 +1346,9 @@ final class ContractTestSource {
         /** A test of @access sent to PUT .../batch or POST .../delete (batchUpdating, batchDeleting): inside those of @access. */
         boolean batch;
 
+        /** A test of what no answer shows (assertShowsNone): written only where the support class has what it calls. */
+        boolean answerGuard;
+
         /**
          * The lines of the read-back after a refused write, which are among lines: written only where the support
          * class has what they call.
@@ -1406,6 +1523,7 @@ final class ContractTestSource {
             invariants(own);
             privacy();
             export();
+            answers();
             return true;
         }
 
@@ -1776,9 +1894,7 @@ final class ContractTestSource {
                 return null;
             }
             if (targetDto.isKnownEnum(type) || target.isKnownEnum(type)) {
-                EntitySpec owner = targetDto.isKnownEnum(type) ? targetDto : target;
-                String v = enumValue(owner, type, null);
-                return v == null ? null : codeIsNoText(owner, type) ? EnumValues.bare(v) : lang.string(v);
+                return firstConstant(targetDto.isKnownEnum(type) ? targetDto : target, type);
             }
             if (targetDto.isEmbeddableType(type) || target.isEmbeddableType(type)) {
                 EntitySpec value = entity(target, type);
@@ -1820,6 +1936,12 @@ final class ContractTestSource {
             String base = f.baseTypeName();
             if ("P_BOOLEAN".equals(base) || "BOOLEAN".equals(base)) return "true";
             return temporal(f, lang);
+        }
+
+        /** The JSON value of the enumeration's first constant, as an expression: a number or a boolean bare, text quoted. */
+        private String firstConstant(EntitySpec owner, String type) {
+            String v = enumValue(owner, type, null);
+            return v == null ? null : codeIsNoText(owner, type) ? EnumValues.bare(v) : lang.string(v);
         }
 
         /**
@@ -3474,6 +3596,12 @@ final class ContractTestSource {
             return answer != null && field(answer, e.servedKey().get(0).name()) != null;
         }
 
+        /** Whether the search answers with a @searchResult DTO other than the entity's own. */
+        private boolean ownSearchResult() {
+            String result = e.searchResultDtoName();
+            return result != null && !result.trim().isEmpty() && !result.trim().equals(e.dtoClassName());
+        }
+
         /** A search narrowed to the test's row: by its key, else by the value sent where the search takes it as text. */
         private String narrowedTo(FieldSpec f) {
             String k = searchKey();
@@ -3827,6 +3955,592 @@ final class ContractTestSource {
             return null;
         }
 
+        // ---- what no answer shows
+
+        /** How many of the tests check what no answer shows: the support class then has assertShowsNone. */
+        int answerTests;
+
+        /** Some of them read, search or update the row: the support class then has read, search and put. */
+        boolean answerReads;
+
+        /** How many of them are the sign-in's: the support class then has signInAnswer. */
+        int signInAnswerTests;
+
+        /** How many of them export the row: the support class then has the export's members. */
+        int answerExportTests;
+
+        /**
+         * The tests of what no answer shows - @password, @writeonly and @nooutput, one promise: a row made with a
+         * value of each field of hidden(), and no answer of it shows the field - by name, and by value where it is
+         * text the test makes unique - the create's, the read's, the search's, a command's and the update's, each
+         * where the API serves it and the default caller may have it (not none); where the controller writes
+         * POST .../export, no column of the file is one, and asking for one is refused. What cannot be tested is
+         * counted, with why.
+         */
+        void answers() {
+            List<Hidden> hidden = hidden();
+            if (hidden.isEmpty()) return;
+            if (e.servedKey().size() != 1) {
+                Set<String> marks = new LinkedHashSet<String>();
+                for (Hidden h : hidden) marks.add(h.marks);
+                answerSkip(e.getName() + " " + String.join(", ", marks)
+                        + ": a composite key - no row is read back by its key");
+                return;
+            }
+            if (!postsNew && !byPut) {
+                String update =
+                        !updates() ? ", and no update" : noneOnly("update") ? ", and no update (update=none)" : "";
+                for (Hidden h : hidden) {
+                    answerSkip(e.getName() + "." + h.field + " " + h.marks + ": not checked in any answer - " + noCreate
+                            + update + ", so no row is made with the value");
+                }
+                return;
+            }
+            answersShowNone(hidden);
+            for (Hidden h : hidden) {
+                if (h.unsent != null)
+                    answerSkip(e.getName() + "." + h.field + " " + h.marks + ": no value is sent - " + h.unsent
+                            + " - so the answers are checked for its name only");
+            }
+            boolean exported = exportServed() && !noneOnly("read");
+            if (!ownSearchResult()) {
+                if (exported) fileShowsNone(hidden);
+                return;
+            }
+            boolean searched = served("search") && !noneOnly("read");
+            if (!searched && !exported) return;
+            String what = searched && exported
+                    ? "neither the search's answer nor the export's file is"
+                    : searched ? "the search's answer is not" : "the export's file is not";
+            answerSkip(e.getName() + ": its search answers with "
+                    + e.searchResultDtoName().trim() + ", a DTO of its own, so " + what
+                    + " checked here for its hidden fields");
+        }
+
+        /**
+         * The fields no answer shows, in the DTO's order: each @password, @writeonly and @nooutput field - a
+         * relation's key too - each @ref that reads a @password (which the DTO the generator writes leaves out,
+         * access-dto-ref-password), and each such part of a value the DTO carries (layered JPA leaves a value
+         * without @dto out).
+         */
+        private List<Hidden> hidden() {
+            List<Hidden> out = new ArrayList<Hidden>();
+            for (FieldSpec f : dto.ownFields()) {
+                if (removedKey(dto, f)) continue;
+                if (ServiceAccessRules.refsAPassword(dto, f)) {
+                    out.add(new Hidden(f.name(), json(f), null, "@ref to a @password", null, false, null));
+                    continue;
+                }
+                String marks = writeOnly(f);
+                if (marks != null) out.add(hiddenField(f, marks));
+                else parts(out, f);
+            }
+            return out;
+        }
+
+        /**
+         * What keeps the field out of every answer, as the tests say it: "@password", "@writeonly"; null for nothing.
+         * A word is named by its first spelling, @writeonly for @nooutput too: either spelling generates the same.
+         */
+        private String writeOnly(FieldSpec f) {
+            List<String> marks = new ArrayList<String>();
+            if (f.hasDsl("password")) marks.add("@password");
+            if (f.hasDslAny("writeonly", "nooutput")) marks.add("@writeonly");
+            return marks.isEmpty() ? null : String.join(" ", marks);
+        }
+
+        /** The field, sent with a value where a request may write it, its value looked for where it is unique text. */
+        private Hidden hiddenField(FieldSpec f, String marks) {
+            String column = f.hasDslAny("readonly", "noinput") ? "@readonly " + marks : null;
+            if (reference(f) != null) {
+                String[] why = {null};
+                String key = relationKey(f, why);
+                Hidden h = new Hidden(f.name(), json(f), null, marks, key, false, column);
+                if (key == null) h.unsent = why[0];
+                return h;
+            }
+            String[] why = {null};
+            String sent = writable(e, f) || column != null ? hiddenValue(e, dto, f, promises, why) : null;
+            Hidden h = new Hidden(
+                    f.name(), json(f), null, marks, sent, !f.isList() && uniqueText(sent) && regex(f) == null, column);
+            if (sent == null) h.unsent = why[0];
+            return h;
+        }
+
+        /**
+         * A value of a field or part no answer shows, as an expression the generated DTO takes: an enumeration's
+         * constant as its JSON writes it, whichever domain declares it; a list of values (below); a value object
+         * part by part; anything else as the row builder makes it. Null where none is made, with why in why[0].
+         */
+        private String hiddenValue(
+                EntitySpec target, EntitySpec targetDto, FieldSpec f, List<Promise> rules, String[] why) {
+            if (f.isList()) return valueList(target, f, rules, why);
+            String type = simple(f.typeName());
+            EntitySpec codes = enumOwner(target, type);
+            if (codes != null && unique(target, f)) {
+                // As the row builder: too few constants to make one per row.
+                why[0] = f.name() + " is unique, and the generator makes no value of " + type + " for each row";
+                return null;
+            }
+            if (codes != null && codes.enumSpec(type).constants().isEmpty()) {
+                why[0] = type + " has no constant";
+                return null;
+            }
+            if (codes != null) return firstConstant(codes, type);
+            EntitySpec value = type != null && (targetDto.isEmbeddableType(type) || target.isEmbeddableType(type))
+                    ? entity(target, type)
+                    : null;
+            if (value != null) {
+                List<String[]> parts = new ArrayList<String[]>();
+                for (FieldSpec part : value.allFields()) {
+                    if (!sent(part) || !writable(value, part)) continue;
+                    String v = hiddenValue(value, value, part, java.util.Collections.<Promise>emptyList(), why);
+                    if (v == null) {
+                        why[0] = "its value takes " + part.name() + " - " + why[0];
+                        return null;
+                    }
+                    parts.add(new String[] {json(part), v});
+                }
+                return obj(parts);
+            }
+            if (holdsJson(f)) {
+                why[0] = "its column holds JSON, which the test makes none of";
+                return null;
+            }
+            Builder into = new Builder(e);
+            String v = value(target, targetDto, f, rules, new ArrayDeque<String>(), into);
+            if (v == null)
+                why[0] = into.problem != null ? into.problem : "the test makes no value of " + type + " for it";
+            return v;
+        }
+
+        /**
+         * A list of values no answer shows, as an expression: as many members as its least size asks for ({@code @size},
+         * {@code @length}, {@code @minsize}, a promise), one at least, and no more than its most - text and numbers each
+         * their own value, an enumeration's constants in turn, again from the first where the list is the longer. Null for a list of rows or of other values, or where its bounds
+         * take no such list, with why.
+         */
+        private String valueList(EntitySpec target, FieldSpec f, List<Promise> rules, String[] why) {
+            String type = simple(f.coreItemType());
+            EntitySpec codes = enumOwner(target, type);
+            boolean text = "String".equals(type);
+            boolean number = NUMBERS.contains(type);
+            if (codes == null && !text && !number) {
+                EntitySpec rows = entity(target, type);
+                if (rows == null && type != null && type.endsWith("DTO"))
+                    rows = entity(target, type.substring(0, type.length() - 3));
+                why[0] = rows != null && !rows.hasMeta("embeddable")
+                        ? "a list of rows"
+                        : "the test makes no member of " + type;
+                return null;
+            }
+            int least = Math.max(1, Math.max(members(f, rules), f.minLength()));
+            int most = f.validationMaxLength() >= 0 ? f.validationMaxLength() : Integer.MAX_VALUE;
+            BigDecimal maxsize = number(f.dslValueAny("maxsize"));
+            if (maxsize != null) most = Math.min(most, maxsize.intValue());
+            for (Promise p : rules) {
+                if (!f.name().equals(p.field) || !p.size || p.bound == null) continue;
+                if ("<".equals(p.operator)) most = Math.min(most, p.bound.intValue() - 1);
+                if ("<=".equals(p.operator) || "==".equals(p.operator)) most = Math.min(most, p.bound.intValue());
+            }
+            if (least > most) {
+                why[0] = "its size bounds, " + least + " to " + most + ", take no list";
+                return null;
+            }
+            int constants = codes == null ? 0 : codes.enumSpec(type).constants().size();
+            if (codes != null && constants == 0) {
+                why[0] = type + " has no constant";
+                return null;
+            }
+            // A member of text is no longer than the column's length, which the list's most size is too (JPA).
+            int width = f.maxLength() > 0 ? Math.min(12, f.maxLength()) : 12;
+            List<String> members = new ArrayList<String>();
+            for (int i = 0; i < least; i++) {
+                members.add(
+                        text
+                                ? "text(" + width + ")"
+                                : number
+                                        ? "num(" + lang.string(String.valueOf(i + 1)) + ")"
+                                        : constantAt(codes, type, i % constants));
+            }
+            return "list(" + String.join(", ", members) + ")";
+        }
+
+        /**
+         * Whether the field's column holds JSON: its {@code @jdbctype}, or else its {@code @columndef}, as the JPA rules
+         * read them. MyBatis and MongoDB read neither: the field holds what its type does.
+         */
+        private boolean holdsJson(FieldSpec f) {
+            if (s.mongo || s.mybatis) return false;
+            String jdbc = f.dslValue("jdbctype");
+            if (jdbc != null && !jdbc.isEmpty()) return "JSON".equalsIgnoreCase(jdbc.trim());
+            String def = f.dslValue("columndef");
+            String key = def == null ? "" : def.trim().toLowerCase(java.util.Locale.ROOT);
+            return "json".equals(key) || "jsonb".equals(key);
+        }
+
+        /** The JSON value of the enumeration's constant at that place, as an expression. */
+        private String constantAt(EntitySpec owner, String type, int at) {
+            String v = enumValue(
+                    owner, type, owner.enumSpec(type).constants().get(at).name());
+            return codeIsNoText(owner, type) ? EnumValues.bare(v) : lang.string(v);
+        }
+
+        /**
+         * Where the enumeration is known with its constants' codes: the domain of the entity or value the field is of,
+         * where it declares one of that name - a part of another domain's value is of that domain's type, as the row
+         * builder's; else the entity's DTO, which knows the other domains' too, or the entity; null for none.
+         */
+        private EntitySpec enumOwner(EntitySpec target, String type) {
+            if (type == null) return null;
+            EntitySpec home = new EntitySpec(type);
+            SpecFactory.registerEnums(home, modelOf.get(target), true);
+            if (home.enumSpec(type) != null) return home;
+            return dto.enumSpec(type) != null ? dto : e.enumSpec(type) != null ? e : null;
+        }
+
+        /** Whether the value is text the support class makes unique and long enough to be no other's: text(8) on. */
+        private boolean uniqueText(String sent) {
+            if (sent == null) return false;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:text|email)\\((\\d+)\\)")
+                    .matcher(sent);
+            return m.matches() && Integer.parseInt(m.group(1)) >= 8;
+        }
+
+        /**
+         * The key of a row the test makes for a relation's key property to point at, as fields() makes one; null for
+         * none, with why: a property of the row that is not its key shows it, and only the key sets the relation; a
+         * part of a value points at no row.
+         */
+        private String relationKey(FieldSpec f, String[] why) {
+            String ref = reference(f);
+            int dot = ref.indexOf('.');
+            FieldSpec held = dot <= 0 ? null : field(e, ref.substring(0, dot));
+            why[0] = "no row is made for it to point at";
+            if (held == null || held.isList()) return null;
+            EntitySpec other = entity(e, simple(held.typeName()));
+            String keyName = ref.substring(dot + 1);
+            if (other != null && other.hasMeta("embeddable")) {
+                why[0] = "it shows the " + held.name() + "'s " + keyName
+                        + ", a part of a value, and the test sends a @ref only where it is a relation's key";
+                return null;
+            }
+            if (other == null || !other.served()) return null;
+            if (!keyName.isEmpty() && !keyName.equals(other.servedKey().get(0).name())) {
+                why[0] = "it shows the " + held.name() + "'s " + keyName + ", and only the key sets the relation";
+                return null;
+            }
+            Builder needs = builder(other, new ArrayDeque<String>());
+            if (needs.problem != null) return null;
+            guarded |= ServiceAccessRules.guarded(other);
+            return needs.id(other.servedKey().get(0).name());
+        }
+
+        /**
+         * The parts no answer shows of a value the DTO carries (a value object, or its DTO), each at its path in the
+         * value; the value is sent whole, with what it requires and a value of each such part a request writes.
+         */
+        private void parts(List<Hidden> out, FieldSpec f) {
+            String type = simple(f.typeName());
+            if (type == null || f.isList()) return;
+            EntitySpec value = dto.isEmbeddableType(type) || e.isEmbeddableType(type) ? entity(e, type) : null;
+            if (value == null && type.endsWith("DTO")) value = entity(e, type.substring(0, type.length() - 3));
+            if (value == null || !value.hasMeta("embeddable")) return;
+            List<String[]> sent = new ArrayList<String[]>();
+            List<Hidden> found = new ArrayList<Hidden>();
+            String missing = null;
+            for (FieldSpec part : value.allFields()) {
+                String marks = writeOnly(part);
+                boolean required = sent(part);
+                boolean written = writable(value, part) && (marks != null || required);
+                String[] why = {null};
+                String v = written
+                        ? hiddenValue(value, value, part, java.util.Collections.<Promise>emptyList(), why)
+                        : null;
+                if (v != null) sent.add(new String[] {json(part), v});
+                // A part the value cannot go without, hidden or not: with none made of it, the value is not sent.
+                if (written && v == null && required && missing == null)
+                    missing = "its value takes " + part.name() + " - " + why[0];
+                if (marks != null) {
+                    Hidden h = new Hidden(f.name() + "." + part.name(), json(f), json(part), marks, null, false, null);
+                    if (written && v == null) h.unsent = why[0];
+                    found.add(h);
+                }
+            }
+            if (found.isEmpty()) return;
+            String whole = missing == null ? obj(sent) : null;
+            boolean outOfJson = f.raw() != null && outOfJson(f.raw());
+            for (Hidden h : found) {
+                Hidden s = h.sentAs(whole, outOfJson);
+                if (missing != null) s.unsent = missing;
+                out.add(s);
+            }
+        }
+
+        private Test answerTest(String method, String display) {
+            Test t = new Test(method(method), display);
+            t.answerGuard = true;
+            tests.add(t);
+            answerTests++;
+            return t;
+        }
+
+        /**
+         * A1: no answer of the row shows a field of these - the create's, the read's, the search's narrowed to the
+         * row, a command's (a move a new row is given, from where it starts) and the update's of new values; through
+         * the update where the project makes the rows (new&lt;Entity&gt;Row()). Each where the API serves it and the
+         * default caller may have it.
+         */
+        private void answersShowNone(List<Hidden> hidden) {
+            String path = constant(e);
+            String key = lang.string(json(e.servedKey().get(0)));
+            List<String> answers = new ArrayList<String>();
+            List<String> lines = new ArrayList<String>();
+            boolean read = served("read") && !noneOnly("read");
+            boolean search = served("search") && !noneOnly("read");
+            if (byPut) {
+                answers.add("update");
+                lines.add(lang.val("id", storedRow()));
+                sentRow(lines, hidden, "row", "obj(" + key + ", id)", false);
+                lines.add(lang.map("hidden", shownMap(hidden, "row")));
+                lines.add(lang.val("updated", "put(" + path + ", row)"));
+                lines.add(lang.stmt("assertUpdated(updated)"));
+                lines.add(lang.stmt("assertShowsNone(updated, hidden)"));
+            } else {
+                answers.add("create");
+                lines.addAll(createdRow(hidden, hidden));
+                lines.add(lang.stmt("assertShowsNone(created, hidden)"));
+                lines.add(lang.val("id", "value(created, " + key + ")"));
+            }
+            if (read) {
+                answers.add("read");
+                lines.add(lang.stmt("assertShowsNone(read(" + path + ", id), hidden)"));
+            }
+            // A @searchResult DTO of the entity's search's own: its rows are not looked at here (answers()).
+            boolean searched = search && !ownSearchResult();
+            if (searched) {
+                answers.add("search");
+                lines.add(lang.stmt("assertShowsNone(search(" + path + ", " + searchBody("id") + "), hidden)"));
+            }
+            String[] command = byPut ? null : answeredCommand();
+            if (command != null) {
+                answers.add("command");
+                lines.add(lang.stmt("assertShowsNone(command(" + path + ", id, "
+                        + lang.string(DddCommandRules.kebab(command[0])) + ", " + command[1] + "), hidden)"));
+            }
+            if (!byPut && updates() && !noneOnly("update")) {
+                answers.add("update");
+                sentRow(lines, hidden, "changed", "obj(" + key + ", id)", false);
+                lines.add(lang.val("updated", "put(" + path + ", changed)"));
+                lines.add(lang.stmt("assertUpdated(updated)"));
+                lines.add(lang.stmt("assertShowsNone(updated, " + shownMap(hidden, "changed") + ")"));
+            }
+            answerReads |= byPut || read || searched || answers.contains("update");
+            StringBuilder said = new StringBuilder("answers: no ");
+            for (int i = 0; i < answers.size(); i++) {
+                said.append(i == 0 ? "" : i == answers.size() - 1 ? " or " : ", ")
+                        .append(answers.get(i));
+            }
+            said.append(" answer shows ").append(named(hidden));
+            Test t = answerTest("answersShowNoWriteOnlyField", said.toString());
+            t.lines.addAll(lines);
+        }
+
+        /**
+         * A2: no column of the export is a field of these - asking for one as a column is refused, and the file's
+         * columns are those a request may ask for - and the file of the row, narrowed to it by the search's body,
+         * holds none of the values looked for; a value's cell, in a file that asks for that one column titled by its
+         * name (the export titles a column by its label otherwise), holds no such part. The refusals come first, so
+         * that a file refused unexpectedly hides none. A field a request does not write either keeps its column,
+         * always empty: left out here, and said.
+         */
+        private void fileShowsNone(List<Hidden> hidden) {
+            List<Hidden> checked = new ArrayList<Hidden>();
+            for (Hidden h : hidden) {
+                if (h.column != null) {
+                    answerSkip(e.getName() + "." + h.field + ": " + h.column
+                            + " - the export names its column, always empty, so only the answers are checked for it");
+                    continue;
+                }
+                checked.add(h);
+            }
+            if (checked.isEmpty()) return;
+            String path = constant(e);
+            String key = lang.string(json(e.servedKey().get(0)));
+            List<String> columns = new ArrayList<String>();
+            List<String> cells = new ArrayList<String>();
+            // The parts, by the value they are in; a value JSON leaves out is no column either.
+            Map<String, List<Hidden>> parts = new LinkedHashMap<String, List<Hidden>>();
+            for (Hidden l : checked) {
+                if (l.part == null || l.outOfJson) {
+                    if (!columns.contains(l.name)) columns.add(l.name);
+                    continue;
+                }
+                cells.add(l.name + "." + l.part);
+                if (!parts.containsKey(l.name)) parts.put(l.name, new ArrayList<Hidden>());
+                parts.get(l.name).add(l);
+            }
+            String display = "export: "
+                    + (columns.isEmpty() ? "" : "no column of the file is " + String.join(", ", columns))
+                    + (columns.isEmpty() || cells.isEmpty() ? "" : ", and ")
+                    + (cells.isEmpty() ? "" : "no cell of the file shows " + String.join(", ", cells))
+                    + (columns.isEmpty() ? "" : "; asking for one is refused (400 export.no-such-column)");
+            Test t = answerTest("exportShowsNoWriteOnlyField", display);
+            // It needs what the tests of the export bring.
+            t.export = true;
+            answerExportTests++;
+            // The values looked for in the default file.
+            List<Hidden> values = new ArrayList<Hidden>();
+            for (Hidden h : checked) {
+                if (h.part == null && h.valued) values.add(h);
+            }
+            if (byPut) {
+                t.lines.add(lang.val("id", storedRow()));
+                sentRow(t.lines, checked, "row", "obj(" + key + ", id)", false);
+                if (!values.isEmpty()) t.lines.add(lang.map("hidden", shownMap(values, "row")));
+                t.lines.add(lang.stmt("assertUpdated(put(" + path + ", row))"));
+                answerReads = true;
+            } else {
+                t.lines.addAll(createdRow(checked, values));
+                t.lines.add(lang.val("id", "value(created, " + key + ")"));
+            }
+            // Each refusal first: a file the application refuses unexpectedly aborts the test after them.
+            for (String column : columns) {
+                t.lines.add(lang.stmt("assertRefused(exportOf(" + path + ", obj(\"columns\", list("
+                        + lang.string(column) + "))), 400, \"export.no-such-column\")"));
+            }
+            String search = "\"search\", " + searchBody("id");
+            if (!values.isEmpty()) {
+                t.lines.add(lang.stmt("assertShowsNone(exportOf(" + path + ", obj(" + search + ")), hidden)"));
+            }
+            for (Map.Entry<String, List<Hidden>> value : parts.entrySet()) {
+                String column = lang.string(value.getKey());
+                t.lines.add(lang.stmt("assertShowsNone(exportOf(" + path + ", obj(" + search + ", \"columns\", list("
+                        + column + "), \"headers\", list(" + column + "))), " + shownMap(value.getValue(), "row")
+                        + ")"));
+            }
+        }
+
+        /**
+         * The lines that make the row with the values sent, and the map of what no answer of it may show (shown;
+         * none where it is empty): created, hidden.
+         */
+        private List<String> createdRow(List<Hidden> sent, List<Hidden> shown) {
+            List<String> lines = new ArrayList<String>();
+            sentRow(lines, sent, "row", newRow(), true);
+            if (!shown.isEmpty()) lines.add(lang.map("hidden", shownMap(shown, "row")));
+            lines.add(lang.val("created", "post(" + constant(e) + ", row)"));
+            lines.add(lang.stmt("assertCreated(created)"));
+            return lines;
+        }
+
+        /**
+         * The body sent, in a variable of that name: what it starts as, with a value of each field a request writes -
+         * once for a value's parts, and not again where the model's row sends the field already (model).
+         */
+        private void sentRow(List<String> lines, List<Hidden> hidden, String var, String start, boolean model) {
+            lines.add(lang.map(var, start));
+            Set<String> sent = new java.util.HashSet<String>();
+            Builder own = builders.get(e.getName());
+            if (model && own != null && !own.project) {
+                for (String[] kv : own.fields) sent.add(kv[0]);
+            }
+            for (Hidden h : hidden) {
+                if (h.sent == null || !sent.add(h.name)) continue;
+                lines.add(
+                        lang.kotlin
+                                ? var + "[" + lang.string(h.name) + "] = " + h.sent
+                                : var + ".put(" + lang.string(h.name) + ", " + h.sent + ");");
+            }
+        }
+
+        /** obj(...) of what no answer may show: each name, with its value where it is looked for - a part inside its value's. */
+        private String shownMap(List<Hidden> hidden, String var) {
+            Map<String, List<String[]>> parts = new LinkedHashMap<String, List<String[]>>();
+            List<String[]> top = new ArrayList<String[]>();
+            for (Hidden h : hidden) {
+                if (h.part != null) {
+                    if (!parts.containsKey(h.name)) {
+                        parts.put(h.name, new ArrayList<String[]>());
+                        top.add(new String[] {h.name, null});
+                    }
+                    parts.get(h.name).add(new String[] {h.part, "null"});
+                    continue;
+                }
+                String get =
+                        lang.kotlin ? var + "[" + lang.string(h.name) + "]" : var + ".get(" + lang.string(h.name) + ")";
+                top.add(new String[] {h.name, h.valued ? get : "null"});
+            }
+            for (String[] kv : top) {
+                if (kv[1] == null) kv[1] = obj(parts.get(kv[0]));
+            }
+            return obj(top);
+        }
+
+        /** The fields as a test's name says them: "pin (@password), wallet.cardNo (@writeonly)". */
+        private String named(List<Hidden> hidden) {
+            List<String> out = new ArrayList<String>();
+            for (Hidden h : hidden) out.add(h.name + (h.part == null ? "" : "." + h.part) + " (" + h.marks + ")");
+            return String.join(", ", out);
+        }
+
+        /**
+         * A command a new row is given, from where its lifecycles start, with a body the generator builds and a
+         * level that is not none: its name and body; null for none.
+         */
+        private String[] answeredCommand() {
+            if (!s.lifecycles || e.servedKey().size() != 1) return null;
+            List<EntitySpec.StateMachine> machines = new ArrayList<EntitySpec.StateMachine>();
+            for (EntitySpec.StateMachine m : e.stateMachines()) {
+                if (e.lifecycleProblem(m) == null) machines.add(m);
+            }
+            Map<String, String> bodies = new LinkedHashMap<String, String>();
+            for (EntitySpec.StateMachine m : machines) {
+                for (EntitySpec.Move mv : m.moves()) {
+                    String c = mv.command();
+                    if (bodies.containsKey(c) || !DddStateRules.writesMove(e, c)) continue;
+                    String b = commandBody(c);
+                    if (b != null) bodies.put(c, b);
+                }
+            }
+            Graph graph = new Graph(machines, bodies.keySet());
+            if (graph.start == null) return null;
+            String[] start = graph.tupleOf(graph.start);
+            for (Map.Entry<String, String> en : bodies.entrySet()) {
+                if (graph.refusal(en.getKey(), start) == null && !noneOnly(en.getKey()))
+                    return new String[] {en.getKey(), en.getValue()};
+            }
+            return null;
+        }
+
+        /**
+         * A3, where callers sign in as this entity and it holds a @password: neither the generated sign-in's answer
+         * nor me (GET .../me, where the service has it) shows the password - by name, as each caller's is their own.
+         */
+        void signInAnswers(Principal p) {
+            if (p == null || p.spec == null || !path(p.spec).equals(path(e))) return;
+            FieldSpec password = null;
+            for (FieldSpec f : dto.ownFields()) {
+                if (f.hasDsl("password")) password = f;
+            }
+            if (password == null) return;
+            String name = json(password);
+            boolean me = ServiceAccessRules.hasMe(e);
+            Test t = answerTest(
+                    "signInShowsNoPassword",
+                    "sign-in: " + (me ? "neither the sign-in's answer nor me shows " : "the sign-in's answer shows no ")
+                            + name + " (@password)");
+            // It needs the callers the tests of @access bring.
+            t.access = true;
+            signInAnswerTests++;
+            String hidden = "obj(" + lang.string(name) + ", null)";
+            t.lines.add(lang.stmt("assertShowsNone(signInAnswer(null), " + hidden + ")"));
+            if (!me) return;
+            t.lines.add(lang.caller("caller", "signIn(null)"));
+            t.lines.add(
+                    lang.stmt("assertShowsNone(sentBy(caller, reading(" + constant(e) + ", \"me\")), " + hidden + ")"));
+        }
+
         // ---- the class
 
         /** The tests a class with these groups holds. */
@@ -3837,7 +4551,8 @@ final class ContractTestSource {
                         && ((groups & Groups.PRIVACY) != 0 || !t.privacy)
                         && ((groups & Groups.EXPORT) != 0 || !t.export)
                         && ((groups & Groups.EXPORT_ACCESS) != 0 || !t.exportAccess)
-                        && ((groups & Groups.BATCH) != 0 || !t.batch)) out.add(t);
+                        && ((groups & Groups.BATCH) != 0 || !t.batch)
+                        && ((groups & Groups.ANSWER_GUARD) != 0 || !t.answerGuard)) out.add(t);
             }
             return out;
         }
@@ -3925,8 +4640,9 @@ final class ContractTestSource {
             boolean exportWritten = false;
             boolean ordered = false;
             for (Test t : tests) {
-                // The cases of @access sent to the export say nothing of its file's rows or its limit.
-                exportWritten |= t.export && !t.exportAccess;
+                // The cases of @access sent to the export say nothing of its file's rows or its limit, nor does the
+                // test of what no answer shows.
+                exportWritten |= t.export && !t.exportAccess && !t.answerGuard;
                 ordered |= t.export && t.method.startsWith("exportHoldsTheSearchsRows");
             }
             if (exportWritten) {
@@ -4283,6 +4999,60 @@ final class ContractTestSource {
             FieldSpec key = field(e, keyField);
             String name = key == null ? keyField : json(key);
             return "createdId(" + constant(e) + ", " + call() + ", \"" + name + "\")";
+        }
+    }
+
+    /** A field no answer shows, as the tests of it look for it: its path in an answer's row, and what is sent. */
+    static final class Hidden {
+        /** As the summary names it: the field, or the value's field and the part (wallet.cardNo). */
+        final String field;
+        /** Its name in a row: its JSON name, or the JSON name of the value that holds the part. */
+        final String name;
+        /** The part's JSON name inside that value; null for a field of the row's own. */
+        final String part;
+        /** What keeps it out of the answers, as a test's name says it: @password, @writeonly, @ref to a @password. */
+        final String marks;
+        /** The value a row is sent with, as an expression - for a part, the whole value; null where none is sent. */
+        final String sent;
+        /** Whether its value is looked for in the answers: text the support class makes unique. */
+        final boolean valued;
+        /** Its marks where a request does not write it either (@readonly @writeonly): the export names its column. */
+        final String column;
+
+        /** For a part: JSON leaves the value that holds it out (outOfJson), so the file has no column of it. */
+        final boolean outOfJson;
+
+        Hidden(String field, String name, String part, String marks, String sent, boolean valued, String column) {
+            this(field, name, part, marks, sent, valued, column, false);
+        }
+
+        private Hidden(
+                String field,
+                String name,
+                String part,
+                String marks,
+                String sent,
+                boolean valued,
+                String column,
+                boolean outOfJson) {
+            this.field = field;
+            this.name = name;
+            this.part = part;
+            this.marks = marks;
+            this.sent = sent;
+            this.valued = valued;
+            this.column = column;
+            this.outOfJson = outOfJson;
+        }
+
+        /** Why no value of it is sent, where none is: its name is then all the answers are checked for. */
+        String unsent;
+
+        /** The same part, its value sent whole as this, in the JSON or out of it. */
+        Hidden sentAs(String value, boolean valueOutOfJson) {
+            Hidden h = new Hidden(field, name, part, marks, value, valued, column, valueOutOfJson);
+            h.unsent = unsent;
+            return h;
         }
     }
 
@@ -4843,7 +5613,8 @@ final class ContractTestSource {
             Principal principal,
             Access access,
             Privacy privacy,
-            Export export) {
+            Export export,
+            Answers answers) {
         String mockMvc = s.boot4
                 ? "org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc"
                 : "org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc";
@@ -4852,7 +5623,20 @@ final class ContractTestSource {
         String why = system ? principalProblem : null;
         return lang.kotlin
                 ? kotlinSupport(
-                        pkg, name, domainName, s, mockMvc, guarded, system, principal, tx, why, access, privacy, export)
+                        pkg,
+                        name,
+                        domainName,
+                        s,
+                        mockMvc,
+                        guarded,
+                        system,
+                        principal,
+                        tx,
+                        why,
+                        access,
+                        privacy,
+                        export,
+                        answers)
                 : javaSupport(
                         pkg,
                         name,
@@ -4866,12 +5650,13 @@ final class ContractTestSource {
                         why,
                         access,
                         privacy,
-                        export);
+                        export,
+                        answers);
     }
 
     /** What the support class's comment says of the export: how its tests work, and what is not tested and why. */
     private static void exportDoc(StringBuilder d, Export export) {
-        if (export.tests) {
+        if (export.compared) {
             d.append(" * The tests of the export send the search's body to POST .../export (exportOf) and\n")
                     .append(" * compare the file with the search (searched); elasticore.export.max-rows is set\n")
                     .append(" * for one request at a time (exportAtMost) - the export reads it at each request,\n")
@@ -4885,6 +5670,29 @@ final class ContractTestSource {
         if (!export.skipped.isEmpty()) {
             d.append(" * Not tested of the export, as the build's summary says:\n");
             for (String reason : export.skipped)
+                d.append(" *   - ").append(comment(reason)).append('\n');
+        }
+    }
+
+    /** What the support class's comment says of what no answer shows: how its tests look, and what is not tested and why. */
+    private static void answerDoc(StringBuilder d, Answers answers) {
+        if (answers.tests) {
+            d.append(" * The tests of what no answer shows make a row with a value of each field a request\n")
+                    .append(" * writes and no answer shows (@password, @writeonly), and look for it in each\n")
+                    .append(
+                            answers.file
+                                    ? " * row of the answers and in the export's file (assertShowsNone): by its name, and by\n"
+                                            + " * its value where that is text the test makes unique.\n"
+                                    : " * row of the answers (assertShowsNone): by its name, and by its value where that is\n"
+                                            + " * text the test makes unique.\n");
+            if (answers.signIn) {
+                d.append(" * The sign-in's answer is the generated sign-in's to a principal signIn(role) makes\n")
+                        .append(" * (signInAnswer).\n");
+            }
+        }
+        if (!answers.skipped.isEmpty()) {
+            d.append(" * Not tested of what no answer shows, as the build's summary says:\n");
+            for (String reason : answers.skipped)
                 d.append(" *   - ").append(comment(reason)).append('\n');
         }
     }
@@ -4975,7 +5783,8 @@ final class ContractTestSource {
             String why,
             Access access,
             Privacy privacy,
-            Export export) {
+            Export export,
+            Answers answers) {
         StringBuilder d = new StringBuilder();
         d.append("/**\n")
                 .append(" * What every contract test of the ")
@@ -5052,6 +5861,7 @@ final class ContractTestSource {
                 d.append(" *   - ").append(comment(reason)).append('\n');
         }
         exportDoc(d, export);
+        answerDoc(d, answers);
         d.append(" *\n")
                 .append(" * Every test class extends this one, so all of them start the same application and\n")
                 .append(" * Spring keeps one context for the suite");
@@ -5145,7 +5955,8 @@ final class ContractTestSource {
             String why,
             Access access,
             Privacy privacy,
-            Export export) {
+            Export export,
+            Answers answers) {
         Lang lang = new Lang(false);
         StringBuilder j = new StringBuilder();
         j.append(OWNED).append('\n').append("package ").append(pkg).append(";\n\n");
@@ -5181,7 +5992,7 @@ final class ContractTestSource {
                 .append("import java.util.Map;\n")
                 .append("import java.util.concurrent.ThreadLocalRandom;\n")
                 .append("import java.util.concurrent.atomic.AtomicLong;\n\n");
-        j.append(doc(domainName, s, guarded, system, principal, why, access, privacy, export));
+        j.append(doc(domainName, s, guarded, system, principal, why, access, privacy, export, answers));
         j.append(springBootTest(s, lang));
         j.append("@AutoConfigureMockMvc\n");
         if (tx) j.append("@Transactional\n");
@@ -5349,9 +6160,12 @@ final class ContractTestSource {
                     .append("        return result;\n")
                     .append("    }\n\n");
         }
-        if (access.callers && principal != null) j.append(javaCallers(principal, lang, access.system, tx));
+        if (access.callers && principal != null)
+            j.append(javaCallers(principal, lang, access.system, tx, answers.signIn));
         if (privacy.tests) j.append(javaPrivacy(s, privacy));
+        else if (answers.reads) j.append(JAVA_READS);
         else if (privacy.puts) j.append(JAVA_PUT);
+        if (answers.tests) j.append(JAVA_ANSWERS);
         if (export.tests) j.append(JAVA_EXPORT);
         if (export.tests && export.masked) j.append(JAVA_EXPORT_MASKED);
         if (export.tests && export.access) j.append(JAVA_EXPORT_ACCESS);
@@ -5544,7 +6358,7 @@ final class ContractTestSource {
      * role signed in as signIn() signs in the administrator, the request as it or
      * as a visitor, and the checks of what @access answers.
      */
-    private static String javaCallers(Principal p, Lang lang, boolean system, boolean tx) {
+    private static String javaCallers(Principal p, Lang lang, boolean system, boolean tx, boolean signInAnswer) {
         StringBuilder j = new StringBuilder();
         j.append("    // ---- the callers of the @access tests\n\n")
                 .append(
@@ -5597,6 +6411,15 @@ final class ContractTestSource {
                     .append(lang.string(p.key))
                     .append("), (MockHttpSession) in.getRequest().getSession(false), in.getResponse().getCookies());\n")
                     .append("    }\n\n");
+            if (signInAnswer) {
+                j.append(SIGN_IN_ANSWER_DOC)
+                        .append("    protected MvcResult signInAnswer(String role) throws Exception {\n")
+                        .append("        Map<String, Object> principal = signInRow(role);\n")
+                        .append("        return ")
+                        .append(signInRequest(p, lang))
+                        .append(";\n")
+                        .append("    }\n\n");
+            }
             j.append(JAVA_CALLER_HELPERS).append(javaReadBack(tx));
             if (system) j.append(JAVA_SYSTEM_ROWS);
             return j.toString();
@@ -5646,9 +6469,47 @@ final class ContractTestSource {
                 .append(lang.string(p.key))
                 .append("), (MockHttpSession) in.getRequest().getSession(false), in.getResponse().getCookies());\n")
                 .append("    }\n\n");
+        if (signInAnswer) {
+            j.append(SIGN_IN_ANSWER_DOC)
+                    .append("    protected MvcResult signInAnswer(String role) throws Exception {\n")
+                    .append("        Map<String, Object> principal = ")
+                    .append(p.body)
+                    .append(";\n");
+            if (p.role != null) {
+                j.append("        if (role != null) principal.put(")
+                        .append(lang.string(p.role))
+                        .append(", role);\n");
+            }
+            j.append("        MvcResult made = asSystem(MockMvcRequestBuilders.post(")
+                    .append(p.constant)
+                    .append(")\n")
+                    .append("                .contentType(MediaType.APPLICATION_JSON).content(json(principal)));\n")
+                    .append(
+                            "        Assertions.assertTrue(ok(made), () -> \"the principal to sign in as was not made: \" + answer(made));\n")
+                    .append("        return ")
+                    .append(signInRequest(p, lang))
+                    .append(";\n")
+                    .append("    }\n\n");
+        }
         j.append(JAVA_CALLER_HELPERS).append(javaReadBack(tx));
         if (system) j.append(JAVA_SYSTEM_ROWS);
         return j.toString();
+    }
+
+    /** What signInAnswer says of itself (Java, Kotlin). */
+    private static final String SIGN_IN_ANSWER_DOC =
+            "    /** The answer of the generated sign-in to a principal made as signIn(role) makes it. */\n";
+
+    /** The generated sign-in with the principal's login and password, as signIn(role) sends it: its answer. */
+    private static String signInRequest(Principal p, Lang lang) {
+        String indent = lang.kotlin ? "            " : "                ";
+        String login = lang.string(p.login);
+        String password = lang.string(p.password);
+        String get = lang.kotlin ? "principal[%s]" : "principal.get(%s)";
+        return "mvc.perform(request(MockMvcRequestBuilders.post(" + p.constant + " + \"/signin\")\n" + indent
+                + ".contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON)\n" + indent
+                + ".content(json(obj(" + login + ", " + String.format(get, login) + ", " + password + ", "
+                + String.format(get, password) + "))))).andReturn()";
     }
 
     /** The requests and checks of the @access tests (Java). */
@@ -5895,9 +6756,8 @@ final class ContractTestSource {
     /** Where the JPA read of a column writes the test's transaction out first. */
     private static final String FLUSH = "        // flush\n";
 
-    private static final String JAVA_PRIVACY = ""
-            + "    // ---- the tests of @Mask and @encrypt\n"
-            + "\n"
+    /** The row read, searched and updated (Java): what the tests of @Mask and @encrypt and of what no answer shows call. */
+    private static final String JAVA_READ_MEMBERS = ""
             + "    /** The row as the API reads it: GET path/{id}. */\n"
             + "    protected MvcResult read(String path, Object id) throws Exception {\n"
             + "        return perform(MockMvcRequestBuilders.get(path + \"/\" + id));\n"
@@ -5917,7 +6777,16 @@ final class ContractTestSource {
             + "    protected void assertUpdated(MvcResult result) throws Exception {\n"
             + "        succeeded(result, \"the update\");\n"
             + "    }\n"
+            + "\n";
+
+    /** The reads of the tests of what no answer shows (Java), where no test of @Mask or @encrypt brings them. */
+    private static final String JAVA_READS =
+            "" + "    // ---- the reads of the tests of what no answer shows\n" + "\n" + JAVA_READ_MEMBERS;
+
+    private static final String JAVA_PRIVACY = ""
+            + "    // ---- the tests of @Mask and @encrypt\n"
             + "\n"
+            + JAVA_READ_MEMBERS
             + "    /** Digits of exactly this length, unique in the run. */\n"
             + "    protected String digits(int length) {\n"
             + "        String unique = Long.toString(SEQUENCE.incrementAndGet());\n"
@@ -6054,9 +6923,8 @@ final class ContractTestSource {
         return k.toString();
     }
 
-    private static final String KOTLIN_PRIVACY = ""
-            + "    // ---- the tests of @Mask and @encrypt\n"
-            + "\n"
+    /** The row read, searched and updated (Kotlin): what the tests of @Mask and @encrypt and of what no answer shows call. */
+    private static final String KOTLIN_READ_MEMBERS = ""
             + "    /** The row as the API reads it: GET path/{id}. */\n"
             + "    protected fun read(path: String, id: Any?): MvcResult = perform(MockMvcRequestBuilders.get(\"$path/$id\"))\n"
             + "\n"
@@ -6070,7 +6938,16 @@ final class ContractTestSource {
             + "\n"
             + "    /** The update was made: 2xx (refused as succeeded says). */\n"
             + "    protected fun assertUpdated(result: MvcResult) = succeeded(result, \"the update\")\n"
+            + "\n";
+
+    /** The reads of the tests of what no answer shows (Kotlin), where no test of @Mask or @encrypt brings them. */
+    private static final String KOTLIN_READS =
+            "" + "    // ---- the reads of the tests of what no answer shows\n" + "\n" + KOTLIN_READ_MEMBERS;
+
+    private static final String KOTLIN_PRIVACY = ""
+            + "    // ---- the tests of @Mask and @encrypt\n"
             + "\n"
+            + KOTLIN_READ_MEMBERS
             + "    /** Digits of exactly this length, unique in the run. */\n"
             + "    protected fun digits(length: Int): String {\n"
             + "        val unique = SEQUENCE.incrementAndGet().toString()\n"
@@ -6622,6 +7499,264 @@ final class ContractTestSource {
             + "        if (cell.length > 1 && cell[0] == '\\'' && \"=+-@\\t\\r\".indexOf(cell[1]) >= 0) cell.substring(1) else cell\n"
             + "\n";
 
+    /**
+     * What the tests of what no answer shows call (Java): the check of an answer or a file, and its own readers of
+     * them - one row or a page's rows by path, no deep scan; a file's header and the JSON of a value's cell -
+     * named apart from those of the other blocks.
+     */
+    private static final String JAVA_ANSWERS = ""
+            + "    // ---- the tests of what no answer shows\n"
+            + "\n"
+            + "    /**\n"
+            + "     * The answer was let in (2xx; refused as succeeded says) and none of its rows holds these: no value at\n"
+            + "     * the path - a name shown with null holds none - and no text of the value where one is given. A value\n"
+            + "     * that is a map is a property to look inside: an embedded value. A file - whose titles may be labels -\n"
+            + "     * holds a row and none of the values, and a name given a map is the title of a column the request asks\n"
+            + "     * for by that name: each of its cells a JSON object holding none of those.\n"
+            + "     */\n"
+            + "    protected void assertShowsNone(MvcResult result, Map<String, Object> hidden) throws Exception {\n"
+            + "        succeeded(result, \"the answer\");\n"
+            + "        String said = answer(result);\n"
+            + "        String text = body(result);\n"
+            + "        if (text.startsWith(\"\\uFEFF\")) text = text.substring(1);\n"
+            + "        String type = result.getResponse().getContentType();\n"
+            + "        if (type != null && type.startsWith(\"text/csv\")) {\n"
+            + "            List<List<String>> records = fileRecords(text);\n"
+            + "            Assertions.assertTrue(records.size() > 1, () -> \"the file holds no row: \" + said);\n"
+            + "            List<String> header = records.get(0);\n"
+            + "            for (Map.Entry<String, Object> en : hidden.entrySet()) {\n"
+            + "                if (!(en.getValue() instanceof Map)) continue;\n"
+            + "                int at = header.indexOf(en.getKey());\n"
+            + "                Assertions.assertTrue(at >= 0, () -> \"the file has no column \" + en.getKey() + \": \" + said);\n"
+            + "                for (int i = 1; i < records.size(); i++) {\n"
+            + "                    List<String> record = records.get(i);\n"
+            + "                    String cell = at < record.size() ? record.get(at) : \"\";\n"
+            + "                    if (cell.isEmpty()) continue;\n"
+            + "                    Object value = jsonOf(cell);\n"
+            + "                    Assertions.assertTrue(value instanceof Map, () -> \"the cell of \" + en.getKey() + \" is no JSON object: \" + cell);\n"
+            + "                    assertNoneAt((Map<?, ?>) value, (Map<?, ?>) en.getValue(), en.getKey() + \".\", said);\n"
+            + "                }\n"
+            + "            }\n"
+            + "        } else {\n"
+            + "            for (Map<?, ?> row : answerRows(text)) assertNoneAt(row, hidden, \"\", said);\n"
+            + "        }\n"
+            + "        List<String> values = new ArrayList<>();\n"
+            + "        valuesIn(hidden, values);\n"
+            + "        for (String value : values) {\n"
+            + "            Assertions.assertFalse(text.contains(value), () -> \"the answer holds the value \" + value + \": \" + said);\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The rows of an answer: the one row it is, the rows of its page, or of the list it is. */\n"
+            + "    private List<Map<?, ?>> answerRows(String text) {\n"
+            + "        Object answer = jsonOf(text);\n"
+            + "        Object rows = answer instanceof Map && ((Map<?, ?>) answer).get(\"content\") instanceof List\n"
+            + "                ? ((Map<?, ?>) answer).get(\"content\")\n"
+            + "                : answer;\n"
+            + "        List<Map<?, ?>> out = new ArrayList<>();\n"
+            + "        if (rows instanceof Map) out.add((Map<?, ?>) rows);\n"
+            + "        if (rows instanceof List) {\n"
+            + "            for (Object row : (List<?>) rows) {\n"
+            + "                if (row instanceof Map) out.add((Map<?, ?>) row);\n"
+            + "            }\n"
+            + "        }\n"
+            + "        return out;\n"
+            + "    }\n"
+            + "\n"
+            + "    /**\n"
+            + "     * The row holds no value under these names (null is none), and none inside a property they give a map for -\n"
+            + "     * which it holds as an object, or not at all (null).\n"
+            + "     */\n"
+            + "    private void assertNoneAt(Map<?, ?> row, Map<?, ?> hidden, String path, String said) {\n"
+            + "        for (Map.Entry<?, ?> en : hidden.entrySet()) {\n"
+            + "            String name = String.valueOf(en.getKey());\n"
+            + "            if (en.getValue() instanceof Map) {\n"
+            + "                Object inside = row.get(name);\n"
+            + "                if (inside instanceof Map) assertNoneAt((Map<?, ?>) inside, (Map<?, ?>) en.getValue(), path + name + \".\", said);\n"
+            + "                else Assertions.assertNull(inside, () -> \"the answer shows \" + path + name + \" as no object, so its parts cannot be looked for: \" + said);\n"
+            + "                continue;\n"
+            + "            }\n"
+            + "            Assertions.assertNull(row.get(name), () -> \"the answer shows \" + path + name + \": \" + said);\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The texts of the values given, inside a map too. */\n"
+            + "    private void valuesIn(Map<?, ?> hidden, List<String> into) {\n"
+            + "        for (Object value : hidden.values()) {\n"
+            + "            if (value instanceof Map) valuesIn((Map<?, ?>) value, into);\n"
+            + "            else if (value != null) into.add(String.valueOf(value));\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** A text as JSON - an answer, a cell of a file; null where it is none. */\n"
+            + "    private Object jsonOf(String text) {\n"
+            + "        if (text == null || text.isEmpty()) return null;\n"
+            + "        try {\n"
+            + "            return JsonPath.read(text, \"$\");\n"
+            + "        } catch (RuntimeException notJson) {\n"
+            + "            return null;\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The records of a CSV file's text (RFC 4180), a quoted cell read whole. */\n"
+            + "    private List<List<String>> fileRecords(String text) {\n"
+            + "        List<List<String>> records = new ArrayList<>();\n"
+            + "        List<String> record = new ArrayList<>();\n"
+            + "        StringBuilder cell = new StringBuilder();\n"
+            + "        boolean quoted = false;\n"
+            + "        for (int i = 0; i < text.length(); i++) {\n"
+            + "            char ch = text.charAt(i);\n"
+            + "            if (quoted) {\n"
+            + "                if (ch != '\"') cell.append(ch);\n"
+            + "                else if (i + 1 < text.length() && text.charAt(i + 1) == '\"') cell.append(text.charAt(++i));\n"
+            + "                else quoted = false;\n"
+            + "            } else if (ch == '\"') {\n"
+            + "                quoted = true;\n"
+            + "            } else if (ch == ',') {\n"
+            + "                record.add(cell.toString());\n"
+            + "                cell.setLength(0);\n"
+            + "            } else if (ch == '\\r' || ch == '\\n') {\n"
+            + "                if (ch == '\\r' && i + 1 < text.length() && text.charAt(i + 1) == '\\n') i++;\n"
+            + "                record.add(cell.toString());\n"
+            + "                cell.setLength(0);\n"
+            + "                records.add(record);\n"
+            + "                record = new ArrayList<>();\n"
+            + "            } else {\n"
+            + "                cell.append(ch);\n"
+            + "            }\n"
+            + "        }\n"
+            + "        if (cell.length() > 0 || !record.isEmpty()) {\n"
+            + "            record.add(cell.toString());\n"
+            + "            records.add(record);\n"
+            + "        }\n"
+            + "        return records;\n"
+            + "    }\n"
+            + "\n";
+
+    /** The same in Kotlin. */
+    private static final String KOTLIN_ANSWERS = ""
+            + "    // ---- the tests of what no answer shows\n"
+            + "\n"
+            + "    /**\n"
+            + "     * The answer was let in (2xx; refused as succeeded says) and none of its rows holds these: no value at\n"
+            + "     * the path - a name shown with null holds none - and no text of the value where one is given. A value\n"
+            + "     * that is a map is a property to look inside: an embedded value. A file - whose titles may be labels -\n"
+            + "     * holds a row and none of the values, and a name given a map is the title of a column the request asks\n"
+            + "     * for by that name: each of its cells a JSON object holding none of those.\n"
+            + "     */\n"
+            + "    protected fun assertShowsNone(result: MvcResult, hidden: Map<String, Any?>) {\n"
+            + "        succeeded(result, \"the answer\")\n"
+            + "        val said = answer(result)\n"
+            + "        val text = body(result).removePrefix(\"\\uFEFF\")\n"
+            + "        val type = result.response.contentType\n"
+            + "        if (type != null && type.startsWith(\"text/csv\")) {\n"
+            + "            val records = fileRecords(text)\n"
+            + "            Assertions.assertTrue(records.size > 1) { \"the file holds no row: $said\" }\n"
+            + "            val header = records[0]\n"
+            + "            for ((name, value) in hidden) {\n"
+            + "                if (value !is Map<*, *>) continue\n"
+            + "                val at = header.indexOf(name)\n"
+            + "                Assertions.assertTrue(at >= 0) { \"the file has no column $name: $said\" }\n"
+            + "                for (record in records.drop(1)) {\n"
+            + "                    val cell = record.getOrNull(at).orEmpty()\n"
+            + "                    if (cell.isEmpty()) continue\n"
+            + "                    val json = jsonOf(cell)\n"
+            + "                    Assertions.assertTrue(json is Map<*, *>) { \"the cell of $name is no JSON object: $cell\" }\n"
+            + "                    assertNoneAt(json as Map<*, *>, value, \"$name.\", said)\n"
+            + "                }\n"
+            + "            }\n"
+            + "        } else {\n"
+            + "            for (row in answerRows(text)) assertNoneAt(row, hidden, \"\", said)\n"
+            + "        }\n"
+            + "        for (value in valuesIn(hidden)) {\n"
+            + "            Assertions.assertFalse(text.contains(value)) { \"the answer holds the value $value: $said\" }\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The rows of an answer: the one row it is, the rows of its page, or of the list it is. */\n"
+            + "    private fun answerRows(text: String): List<Map<*, *>> {\n"
+            + "        val answer = jsonOf(text)\n"
+            + "        val rows = if (answer is Map<*, *> && answer[\"content\"] is List<*>) answer[\"content\"] else answer\n"
+            + "        return when (rows) {\n"
+            + "            is Map<*, *> -> listOf(rows)\n"
+            + "            is List<*> -> rows.filterIsInstance<Map<*, *>>()\n"
+            + "            else -> emptyList()\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /**\n"
+            + "     * The row holds no value under these names (null is none), and none inside a property they give a map for -\n"
+            + "     * which it holds as an object, or not at all (null).\n"
+            + "     */\n"
+            + "    private fun assertNoneAt(row: Map<*, *>, hidden: Map<*, *>, path: String, said: String) {\n"
+            + "        for ((key, value) in hidden) {\n"
+            + "            val name = key.toString()\n"
+            + "            if (value is Map<*, *>) {\n"
+            + "                val inside = row[name]\n"
+            + "                if (inside is Map<*, *>) assertNoneAt(inside, value, \"$path$name.\", said)\n"
+            + "                else Assertions.assertNull(inside) { \"the answer shows $path$name as no object, so its parts cannot be looked for: $said\" }\n"
+            + "                continue\n"
+            + "            }\n"
+            + "            Assertions.assertNull(row[name]) { \"the answer shows $path$name: $said\" }\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The texts of the values given, inside a map too. */\n"
+            + "    private fun valuesIn(hidden: Map<*, *>): List<String> =\n"
+            + "        hidden.values.flatMap { if (it is Map<*, *>) valuesIn(it) else listOfNotNull(it?.toString()) }\n"
+            + "\n"
+            + "    /** A text as JSON - an answer, a cell of a file; null where it is none. */\n"
+            + "    private fun jsonOf(text: String?): Any? {\n"
+            + "        if (text.isNullOrEmpty()) return null\n"
+            + "        return try {\n"
+            + "            JsonPath.read<Any?>(text, \"\\$\")\n"
+            + "        } catch (notJson: RuntimeException) {\n"
+            + "            null\n"
+            + "        }\n"
+            + "    }\n"
+            + "\n"
+            + "    /** The records of a CSV file's text (RFC 4180), a quoted cell read whole. */\n"
+            + "    private fun fileRecords(text: String): List<List<String>> {\n"
+            + "        val records = ArrayList<List<String>>()\n"
+            + "        var record = ArrayList<String>()\n"
+            + "        val cell = StringBuilder()\n"
+            + "        var quoted = false\n"
+            + "        var i = 0\n"
+            + "        while (i < text.length) {\n"
+            + "            val ch = text[i]\n"
+            + "            if (quoted) {\n"
+            + "                if (ch != '\"') {\n"
+            + "                    cell.append(ch)\n"
+            + "                } else if (i + 1 < text.length && text[i + 1] == '\"') {\n"
+            + "                    cell.append(ch)\n"
+            + "                    i++\n"
+            + "                } else {\n"
+            + "                    quoted = false\n"
+            + "                }\n"
+            + "            } else if (ch == '\"') {\n"
+            + "                quoted = true\n"
+            + "            } else if (ch == ',') {\n"
+            + "                record.add(cell.toString())\n"
+            + "                cell.setLength(0)\n"
+            + "            } else if (ch == '\\r' || ch == '\\n') {\n"
+            + "                if (ch == '\\r' && i + 1 < text.length && text[i + 1] == '\\n') i++\n"
+            + "                record.add(cell.toString())\n"
+            + "                cell.setLength(0)\n"
+            + "                records.add(record)\n"
+            + "                record = ArrayList()\n"
+            + "            } else {\n"
+            + "                cell.append(ch)\n"
+            + "            }\n"
+            + "            i++\n"
+            + "        }\n"
+            + "        if (cell.isNotEmpty() || record.isNotEmpty()) {\n"
+            + "            record.add(cell.toString())\n"
+            + "            records.add(record)\n"
+            + "        }\n"
+            + "        return records\n"
+            + "    }\n"
+            + "\n";
+
     /** The same in Kotlin. */
     private static final String KOTLIN_SYSTEM_ROWS = ""
             + "    /**\n"
@@ -6884,7 +8019,8 @@ final class ContractTestSource {
             String why,
             Access access,
             Privacy privacy,
-            Export export) {
+            Export export,
+            Answers answers) {
         Lang lang = new Lang(true);
         StringBuilder k = new StringBuilder();
         k.append(OWNED).append('\n').append("package ").append(pkg).append("\n\n");
@@ -6913,7 +8049,7 @@ final class ContractTestSource {
                 .append("import java.nio.charset.StandardCharsets\n")
                 .append("import java.util.concurrent.ThreadLocalRandom\n")
                 .append("import java.util.concurrent.atomic.AtomicLong\n\n");
-        k.append(doc(domainName, s, guarded, system, principal, why, access, privacy, export));
+        k.append(doc(domainName, s, guarded, system, principal, why, access, privacy, export, answers));
         k.append(springBootTest(s, lang));
 
         k.append("@AutoConfigureMockMvc\n");
@@ -7077,9 +8213,12 @@ final class ContractTestSource {
                     .append(
                             "        CurrentUser.callAsSystem<MvcResult> { mvc.perform(request(builder.accept(MediaType.APPLICATION_JSON))).andReturn() }\n\n");
         }
-        if (access.callers && principal != null) k.append(kotlinCallers(principal, lang, access.system, tx));
+        if (access.callers && principal != null)
+            k.append(kotlinCallers(principal, lang, access.system, tx, answers.signIn));
         if (privacy.tests) k.append(kotlinPrivacy(s, privacy));
+        else if (answers.reads) k.append(KOTLIN_READS);
         else if (privacy.puts) k.append(KOTLIN_PUT);
+        if (answers.tests) k.append(KOTLIN_ANSWERS);
         if (export.tests) k.append(KOTLIN_EXPORT);
         if (export.tests && export.masked) k.append(KOTLIN_EXPORT_MASKED);
         if (export.tests && export.access) k.append(KOTLIN_EXPORT_ACCESS);
@@ -7145,7 +8284,7 @@ final class ContractTestSource {
     }
 
     /** What the tests of @access send their requests with (Kotlin): as javaCallers. */
-    private static String kotlinCallers(Principal p, Lang lang, boolean system, boolean tx) {
+    private static String kotlinCallers(Principal p, Lang lang, boolean system, boolean tx, boolean signInAnswer) {
         StringBuilder k = new StringBuilder();
         k.append("    // ---- the callers of the @access tests\n\n")
                 .append(
@@ -7184,6 +8323,15 @@ final class ContractTestSource {
                     .append(
                             "], signedInAs.request.getSession(false) as MockHttpSession?, signedInAs.response.cookies)\n")
                     .append("    }\n\n");
+            if (signInAnswer) {
+                k.append(SIGN_IN_ANSWER_DOC)
+                        .append("    protected fun signInAnswer(role: String?): MvcResult {\n")
+                        .append("        val principal = signInRow(role)\n")
+                        .append("        return ")
+                        .append(signInRequest(p, lang))
+                        .append("\n")
+                        .append("    }\n\n");
+            }
             k.append(KOTLIN_CALLER_HELPERS).append(kotlinReadBack(tx));
             if (system) k.append(KOTLIN_SYSTEM_ROWS);
             return k.toString();
@@ -7233,6 +8381,28 @@ final class ContractTestSource {
                 .append(lang.string(p.key))
                 .append("), signedInAs.request.getSession(false) as MockHttpSession?, signedInAs.response.cookies)\n")
                 .append("    }\n\n");
+        if (signInAnswer) {
+            k.append(SIGN_IN_ANSWER_DOC)
+                    .append("    protected fun signInAnswer(role: String?): MvcResult {\n")
+                    .append("        val principal = ")
+                    .append(p.body)
+                    .append('\n');
+            if (p.role != null) {
+                k.append("        if (role != null) principal[")
+                        .append(lang.string(p.role))
+                        .append("] = role\n");
+            }
+            k.append("        val made = asSystem(MockMvcRequestBuilders.post(")
+                    .append(p.constant)
+                    .append(")\n")
+                    .append("            .contentType(MediaType.APPLICATION_JSON).content(json(principal)))\n")
+                    .append(
+                            "        Assertions.assertTrue(ok(made)) { \"the principal to sign in as was not made: \" + answer(made) }\n")
+                    .append("        return ")
+                    .append(signInRequest(p, lang))
+                    .append('\n')
+                    .append("    }\n\n");
+        }
         k.append(KOTLIN_CALLER_HELPERS).append(kotlinReadBack(tx));
         if (system) k.append(KOTLIN_SYSTEM_ROWS);
         return k.toString();

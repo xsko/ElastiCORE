@@ -84,7 +84,7 @@ class OwnFieldsTest {
         may("lang/kotlin/KotlinDtoFileRules.java", 2, DTO);
         may("lang/kotlin/KotlinSearchDtoFileRules.java", 1, DTO);
         may("lang/typescript/TypeScriptDtoFileRules.java", 6, DTO);
-        may("verify/ContractTestSource.java", 10, DTO);
+        may("verify/ContractTestSource.java", 12, DTO);
 
         may("base/MaskedFields.java", 5, VALUE);
         may("base/ReferenceInValue.java", 9, WHOLE);

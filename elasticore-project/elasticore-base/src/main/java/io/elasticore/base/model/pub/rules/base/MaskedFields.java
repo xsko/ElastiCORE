@@ -708,6 +708,18 @@ public final class MaskedFields {
         return a.matches() && maskClassNames().contains(a.group(1));
     }
 
+    /**
+     * The arguments of an annotation line that names the class, by its name or its simple name - by their names, a
+     * lone value under "value"; null for a line that names another class, or whose arguments cannot be split.
+     */
+    public static Map<String, String> argumentsOf(String line, String className) {
+        Matcher a = ANNOTATION.matcher(line.trim());
+        if (!a.matches()) return null;
+        String name = a.group(1);
+        if (!name.equals(className) && !name.equals(className.substring(className.lastIndexOf('.') + 1))) return null;
+        return arguments(a.group(2) == null ? "" : a.group(2));
+    }
+
     /** The runtime's class name, and the one the project's runtimePackages renames it to. */
     static List<String> maskClassNames() {
         List<String> names = new ArrayList<String>();

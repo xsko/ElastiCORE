@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -906,6 +907,104 @@ public class ContractTestsTest {
         assertFalse(t.contains(";\n"), t);
     }
 
+    /** Fields named by their @json or a native JsonProperty, as the DTO's @JsonProperty writes it. */
+    private static final String JSON_NAMES = String.join(
+            "\n",
+            "entity:",
+            "  Vault:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      vaultId: long @id @sequence",
+            "      note:    string(40) @writeonly @json(noteText)",
+            "      memo:    string(40) @nooutput @json(\"memo-text\")",
+            "      aside:   string(40) @json(\"aside.x\")",
+            "      cue:     string(40) @dto:com.fasterxml.jackson.annotation.JsonProperty(\"cue-text\")",
+            "");
+
+    /**
+     * A request names a field by its @json, or a native JsonProperty's name, as written, whatever it holds - a dash,
+     * a dot - not by the field's name: the DTO reads it under that name alone. A constraint is still reported on the
+     * field's own name.
+     */
+    @Test
+    public void aJsonNameIsSentAsWritten() throws Exception {
+        File project = project(JSON_NAMES, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/VaultContractTest.java");
+        assertTrue(
+                t.contains("        assertCreated(post(VAULT, withValue(newVault(), \"memo-text\", text(40))));\n"
+                        + "        assertFieldError(post(VAULT, withValue(newVault(), \"memo-text\", text(41))), \"memo\","
+                        + " \"Size\");\n"),
+                t);
+        assertTrue(
+                t.contains("        assertCreated(post(VAULT, withValue(newVault(), \"aside.x\", text(40))));\n"
+                        + "        assertFieldError(post(VAULT, withValue(newVault(), \"aside.x\", text(41))), \"aside\","
+                        + " \"Size\");\n"),
+                t);
+        assertTrue(t.contains("withValue(newVault(), \"noteText\", text(41))), \"note\", \"Size\");"), t);
+        assertTrue(t.contains("withValue(newVault(), \"cue-text\", text(41))), \"cue\", \"Size\");"), t);
+        assertFalse(t.contains("\"memo\", text("), t);
+        assertFalse(t.contains("\"aside\", text("), t);
+        assertFalse(t.contains("\"cue\", text("), t);
+
+        File kotlin = project(JSON_NAMES, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/VaultContractTest.kt");
+        assertTrue(
+                k.contains(
+                        "        assertFieldError(post(VAULT, withValue(newVault(), \"memo-text\", text(41))), \"memo\","
+                                + " \"Size\")\n"),
+                k);
+        assertTrue(
+                k.contains(
+                        "        assertFieldError(post(VAULT, withValue(newVault(), \"aside.x\", text(41))), \"aside\","
+                                + " \"Size\")\n"),
+                k);
+        assertTrue(k.contains("withValue(newVault(), \"cue-text\", text(41))), \"cue\", \"Size\")\n"), k);
+    }
+
+    /**
+     * A field is sent by the name its DTO gives it in the JSON: Jackson 2 (Spring Boot 3) calls xCode xcode, which the
+     * DTO says, and Jackson 3 (Spring Boot 4) xCode; @json(code) and @json("x-code") are the name on both.
+     */
+    @Test
+    public void aFieldIsSentByTheNameItsDtoGivesIt() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Kiln:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      kilnId: long @id @sequence",
+                "      xCode:  string(20)",
+                "      yCode:  string(20) @json(code)",
+                "      zCode:  string(20) @json(\"x-code\")",
+                "");
+        for (String language : new String[] {"java", "kotlin"}) {
+            for (String boot : new String[] {"3", "4"}) {
+                String where = language + ", Spring Boot " + boot;
+                File project = project(model, "contract", "jpa", "springBoot: " + boot);
+                run(project, "hexagonal", language);
+                String ext = "java".equals(language) ? ".java" : ".kt";
+                String dto = find(project, "/com/acme/shop/", "KilnDTO" + ext);
+                String t = read(project, "src/test/" + language + "/com/acme/shop/KilnContractTest" + ext);
+                String[][] names = {
+                    {"xCode", "3".equals(boot) ? "xcode" : "xCode"}, {"yCode", "code"}, {"zCode", "x-code"}
+                };
+                for (String[] each : names) {
+                    // The DTO's name: its @JsonProperty, or the field's own where it writes none.
+                    if (each[0].equals(each[1]))
+                        assertFalse(dto.contains("\"" + each[1].toLowerCase() + "\""), where + dto);
+                    else assertTrue(dto.contains("JsonProperty(\"" + each[1] + "\")"), where + " " + each[1] + dto);
+                    assertTrue(
+                            t.contains("withValue(newKiln(), \"" + each[1] + "\", text(21))), \"" + each[0] + "\","
+                                    + " \"Size\")"),
+                            where + " " + each[1] + "\n" + t);
+                }
+            }
+        }
+    }
+
     /** The sign-in's principal with a password's rule: built from the pattern, and signed in with the value it sent. */
     @Test
     public void aPasswordWithLookaheadsIsBuiltForTheSignIn() throws Exception {
@@ -1582,6 +1681,46 @@ public class ContractTestsTest {
                         true));
     }
 
+    /**
+     * A class whose tests all need the callers of @access - the sign-in's answer test among them, the one of what no
+     * answer shows it has - is not written where the kept support class lacks those callers: no class without a test.
+     */
+    @Test
+    public void aClassWhoseTestsAllNeedTheCallersIsNotWrittenWithoutThem() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Staff:",
+                "    meta: entity @root @editable @expose(20) @signin @owner(staffId) @access(read=owner, create=none,"
+                        + " update=none)",
+                "    fields:",
+                "      staffId: long @id @sequence",
+                "      login:   text! @login",
+                "      secret:  text! @password",
+                "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        File test = new File(project, "src/test/java/com/acme/shop/StaffContractTest.java");
+        String full = read(project, "src/test/java/com/acme/shop/StaffContractTest.java");
+        assertTrue(full.contains("    void signInShowsNoPassword() throws Exception {\n"), full);
+        assertFalse(full.contains("answersShowNoWriteOnlyField"), full);
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String generated = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        int from = generated.indexOf("    // ---- the callers of the @access tests");
+        int to = generated.indexOf("    protected MvcResult post(String path, Object body) throws Exception {");
+        assertTrue(from > 0 && to > from, generated);
+        Files.write(
+                support.toPath(),
+                (generated.substring(0, from) + generated.substring(to)).getBytes(StandardCharsets.UTF_8));
+        assertTrue(test.delete());
+        String log = run(project, "hexagonal", "java");
+        assertTrue(
+                log.contains("Shop: ShopContractSupport has no signIn(String) - add the members from"
+                        + " build/elasticore/contract/ShopContractSupport.java, the version this run generated; its"
+                        + " contract tests are not written"),
+                log);
+        assertFalse(test.exists(), log);
+    }
     /** A test of @access, as the run before the support class was kept wrote it. */
     private static String generatedAccessTest(File project) throws IOException {
         return "        Caller caller = signIn(\"U\");\n        assertAllowed(sentBy(caller, reading(DEAL, id)));\n";
@@ -4464,9 +4603,11 @@ public class ContractTestsTest {
                         + " have them written, write protected Map<String, Object> newNoticeRow() throws Exception in"
                         + " ShopContractSupport"),
                 log);
-        // Nothing of it where the support class has nothing to make the rows with: no update helpers.
-        assertFalse(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java")
-                .contains("protected MvcResult put("));
+        // Nothing of it where the support class has nothing to make the rows with: no update helpers of the fields
+        // (its put is the answers' tests', which update a Staff).
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertFalse(s.contains("    // ---- the fields checked through an update (a row made your way)\n"), s);
+        assertTrue(s.contains("    // ---- the reads of the tests of what no answer shows\n"), s);
     }
 
     /**
@@ -4746,6 +4887,2129 @@ public class ContractTestsTest {
         assertTrue(product.contains("\"price\", num(\""), product);
         assertFalse(product.contains("\"price\", num(\"0\")"), product);
         assertTrue(h.contains("createdId(PRODUCT, newProduct(), \"productId\")"), h);
+    }
+
+    // ---- what no answer shows: @password, @writeonly, @nooutput (issue 247) -----------
+
+    /** A password, a write-only text, one no answer shows, a write-only relation and a @ref that reads a password. */
+    private static final String ANSWERS = String.join(
+            "\n",
+            "entity:",
+            "  Holder:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      holderId: long @id @sequence",
+            "      name:     string(30)",
+            "",
+            "  Keyholder:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      keyholderId: long @id @sequence",
+            "      pin:         string(255) @password",
+            "",
+            "  Vault:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      vaultId:      long @id @sequence",
+            "      title:        string(30)",
+            "      pin:          string(255) @password",
+            "      note:         string(40) @writeonly",
+            "      memo:         string(40) @nooutput",
+            "      payee:        Holder @ManyToOne @writeonly",
+            "      keyholder:    Keyholder @ManyToOne",
+            "      keyholderPin: string(255) @ref(keyholder.pin)",
+            "      payeeName:    string(30) @ref(payee.name) @writeonly",
+            "");
+
+    /**
+     * A row is made with a value of each field a request writes and no answer shows, and the create, the read,
+     * the search narrowed to the row and the update answer none of them: neither the name nor the value - the
+     * value where it is text the test makes unique; a relation, and a @ref that reads a password, by name.
+     */
+    @Test
+    public void whatOnlyARequestWritesIsInNoAnswer() throws Exception {
+        File project = project(ANSWERS, "contract");
+        run(project, "layered", "java");
+        String t = read(project, "src/test/java/com/acme/shop/VaultContractTest.java");
+        String a = method(t, "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("    @DisplayName(\"answers: no create, read, search or update answer shows "), a);
+        for (String shown : new String[] {
+            "pin (@password)",
+            "note (@writeonly)",
+            "memo (@writeonly)",
+            "payee (@writeonly)",
+            "keyholderPin (@ref to a" + " @password)"
+        }) {
+            assertTrue(a.contains(shown), shown + "\n" + a);
+        }
+        assertTrue(a.contains("        Map<String, Object> row = newVault();\n"), a);
+        assertTrue(a.contains("        row.put(\"pin\", text(12));\n"), a);
+        assertTrue(a.contains("        row.put(\"note\", text(12));\n"), a);
+        assertTrue(a.contains("        row.put(\"memo\", text(12));\n"), a);
+        // The relation is stored, so that an answer could show it: a row of the test's own.
+        assertTrue(
+                a.contains("        row.put(\"payeeHolderId\", createdId(HOLDER, newHolder(), \"holderId\"));\n"), a);
+        assertTrue(t.contains("    private static final String HOLDER = \"/api/shop/holder\";\n"), t);
+        // Its value is looked for where it is the test's own text; the relation and the @ref by name.
+        assertTrue(a.contains("\"pin\", row.get(\"pin\")"), a);
+        assertTrue(a.contains("\"note\", row.get(\"note\")"), a);
+        assertTrue(a.contains("\"memo\", row.get(\"memo\")"), a);
+        assertTrue(a.contains("\"payee\", null"), a);
+        assertTrue(a.contains("\"payeeHolderId\", null"), a);
+        assertTrue(a.contains("\"keyholderPin\", null"), a);
+        assertFalse(a.contains("row.put(\"keyholderPin\""), a);
+        // A @ref to another field than the key shows the related row; it points the relation at none.
+        assertTrue(a.contains("\"payeeName\", null"), a);
+        assertFalse(a.contains("row.put(\"payeeName\""), a);
+        assertFalse(a.contains("\"title\""), a);
+        assertTrue(
+                a.contains("        MvcResult created = post(VAULT, row);\n"
+                        + "        assertCreated(created);\n"
+                        + "        assertShowsNone(created, hidden);\n"
+                        + "        Object id = value(created, \"vaultId\");\n"
+                        + "        assertShowsNone(read(VAULT, id), hidden);\n"
+                        + "        assertShowsNone(search(VAULT, obj(\"vaultId\", id)), hidden);\n"
+                        + "        Map<String, Object> changed = obj(\"vaultId\", id);\n"),
+                a);
+        assertTrue(a.contains("        changed.put(\"note\", text(12));\n"), a);
+        assertTrue(
+                a.contains("        MvcResult updated = put(VAULT, changed);\n"
+                        + "        assertUpdated(updated);\n"
+                        + "        assertShowsNone(updated, obj("),
+                a);
+        assertTrue(a.contains("\"note\", changed.get(\"note\")"), a);
+        // The other entity that holds a password gets its own.
+        assertTrue(method(
+                        read(project, "src/test/java/com/acme/shop/KeyholderContractTest.java"),
+                        "answersShowNoWriteOnlyField")
+                .contains("\"pin\", row.get(\"pin\")"));
+        assertFalse(read(project, "src/test/java/com/acme/shop/HolderContractTest.java")
+                .contains("answersShowNoWriteOnlyField"));
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains("    protected void assertShowsNone(MvcResult result, Map<String, Object> hidden) throws"
+                        + " Exception {\n"),
+                s);
+        assertTrue(s.contains("    protected MvcResult read(String path, Object id) throws Exception {\n"), s);
+        assertTrue(s.contains("    protected MvcResult search(String path, Object body) throws Exception {\n"), s);
+        assertTrue(s.contains("    protected MvcResult put(String path, Object body) throws Exception {\n"), s);
+        assertFalse(s.contains("signInAnswer"), s);
+
+        File kotlin = project(ANSWERS, "contract");
+        run(kotlin, "layered", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/VaultContractTest.kt"), "answersShowNoWriteOnlyField");
+        assertTrue(k.contains("        val row = newVault()\n"), k);
+        assertTrue(k.contains("        row[\"note\"] = text(12)\n"), k);
+        assertTrue(k.contains("\"note\", row[\"note\"]"), k);
+        assertTrue(
+                k.contains("        val created = post(VAULT, row)\n"
+                        + "        assertCreated(created)\n"
+                        + "        assertShowsNone(created, hidden)\n"
+                        + "        val id = value(created, \"vaultId\")\n"
+                        + "        assertShowsNone(read(VAULT, id), hidden)\n"),
+                k);
+        assertTrue(k.contains("\"note\", changed[\"note\"]"), k);
+        assertFalse(k.contains(";\n"), k);
+        String ks = read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(
+                ks.contains("    protected fun assertShowsNone(result: MvcResult, hidden: Map<String, Any?>) {\n"), ks);
+        assertTrue(ks.contains("    protected fun read(path: String, id: Any?): MvcResult ="), ks);
+    }
+
+    /**
+     * The name looked for is the one the answers would use: @json as written, a dash, a dot or a quote in it - one
+     * name, not a path: the support reads each row and looks for the name among its properties.
+     */
+    @Test
+    public void theJsonNameIsTheOneChecked() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Vault:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      vaultId: long @id @sequence",
+                "      note:    string(40) @writeonly @json(noteText)",
+                "      memo:    string(40) @nooutput @json(\"memo-text\")",
+                "      aside:   string(40) @nooutput @json(\"aside.x\")",
+                "      quip:    string(40) @writeonly @json(\"it's\")",
+                "");
+        File project = project(model, "contract");
+        String log = run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/VaultContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("        row.put(\"noteText\", text(12));\n"), a);
+        assertTrue(a.contains("\"noteText\", row.get(\"noteText\")"), a);
+        assertTrue(a.contains("\"memo-text\", row.get(\"memo-text\")"), a);
+        assertTrue(a.contains("\"aside.x\", row.get(\"aside.x\")"), a);
+        assertFalse(a.contains("\"note\""), a);
+        assertFalse(a.contains("\"memo\""), a);
+        assertFalse(a.contains("\"aside\""), a);
+        assertTrue(a.contains("\"it's\", row.get(\"it's\")"), a);
+        assertFalse(a.contains("\"quip\""), a);
+        assertFalse(log.contains("Vault.quip"), log);
+        assertFalse(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains("Not tested of what no answer shows"));
+    }
+
+    /**
+     * Where @expose(methods) lists export: no column of the file is a field no answer shows, and asking for one
+     * is refused. A field no request writes either keeps its column, always empty: only the answers check it.
+     */
+    @Test
+    public void theExportShowsNoColumnOfWhatOnlyARequestWrites() throws Exception {
+        String model = ANSWERS.replace(
+                        "  Vault:\n    meta: entity @root @editable @expose(20)",
+                        "  Vault:\n    meta: entity @root @editable @expose(pageSize=20,"
+                                + " methods=\"create,read,search,update,delete,export\")")
+                .replace(
+                        "      memo:         string(40) @nooutput\n",
+                        "      memo:         string(40) @nooutput\n"
+                                + "      seal:         string(20) @noinput @nooutput @default(\"sealed\")\n");
+        File project = project(model, "contract");
+        String log = run(project, "layered", "java");
+        String t = read(project, "src/test/java/com/acme/shop/VaultContractTest.java");
+        String x = method(t, "exportShowsNoWriteOnlyField");
+        assertTrue(x.contains("    @DisplayName(\"export: no column of the file is "), x);
+        assertTrue(x.contains("; asking for one is refused (400 export.no-such-column)\")\n"), x);
+        assertTrue(x.contains("        row.put(\"note\", text(12));\n"), x);
+        assertTrue(
+                x.contains(
+                        "        MvcResult created = post(VAULT, row);\n"
+                                + "        assertCreated(created);\n"
+                                + "        Object id = value(created, \"vaultId\");\n"
+                                + "        assertRefused(exportOf(VAULT, obj(\"columns\", list(\"payee\"))), 400, \"export.no-such-column\");\n"),
+                x);
+        // Every refusal is asked for before a file is read: no refused file can hide one.
+        assertTrue(x.lastIndexOf("assertRefused(") < x.indexOf("assertShowsNone(exportOf(VAULT, obj(\"search\""), x);
+        for (String name : new String[] {"pin", "note", "memo", "payee", "payeeHolderId", "keyholderPin"}) {
+            assertTrue(
+                    x.contains("        assertRefused(exportOf(VAULT, obj(\"columns\", list(\"" + name + "\"))), 400,"
+                            + " \"export.no-such-column\");\n"),
+                    name + "\n" + x);
+        }
+        // The default file is looked at for the values sent; a name is checked by the refusal, whatever the titles.
+        assertTrue(
+                x.contains(
+                        "        Map<String, Object> hidden = obj(\"pin\", row.get(\"pin\"), \"note\", row.get(\"note\"),"
+                                + " \"memo\", row.get(\"memo\"));\n"),
+                x);
+        // No request writes it and no answer shows it: the file names its column, always empty.
+        assertFalse(x.contains("\"seal\""), x);
+        assertTrue(method(t, "answersShowNoWriteOnlyField").contains("\"seal\", row.get(\"seal\")"), t);
+        String line = "Vault.seal: @readonly @writeonly - the export names its column, always empty, so only the"
+                + " answers are checked for it";
+        assertTrue(log.contains(line), log);
+        assertTrue(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains(line));
+
+        // No export: no test of it, the answers' still.
+        File plain = project(ANSWERS, "contract");
+        run(plain, "layered", "java");
+        String p = read(plain, "src/test/java/com/acme/shop/VaultContractTest.java");
+        assertFalse(p.contains("exportShowsNoWriteOnlyField"), p);
+        assertTrue(p.contains("    void answersShowNoWriteOnlyField() throws Exception {\n"), p);
+        assertFalse(read(plain, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains("exportOf("));
+    }
+
+    /**
+     * The spellings of a word are one word (OneWordManySpellingsTest): a model written with @nooutput and @noinput
+     * generates the tests and the summary that @writeonly and @readonly do: each mark named by its first spelling.
+     */
+    @Test
+    public void eitherSpellingOfAMarkGeneratesTheSameTests() throws Exception {
+        String spelled = String.join(
+                "\n",
+                "entity:",
+                "  Crest:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      motto: string(30) @nooutput",
+                "      rune:  string(10)",
+                "",
+                "  Slot:",
+                "    meta: entity @expose(pageSize=20, methods=\"create,read,search\")",
+                "    fields:",
+                "      shelf: string(5) @id",
+                "      bay:   string(5) @id",
+                "      code:  string(40) @nooutput",
+                "",
+                "  Lantern:",
+                "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+                "    fields:",
+                "      lanternId: long @id @sequence",
+                "      tally:     string(40) @nooutput",
+                "      seal:      string(20) @noinput @nooutput @default(\"sealed\")",
+                "      layout:    string(200) @columndef(json) @nooutput",
+                "      crest:     Crest @Embedded",
+                "");
+        String first = spelled.replace("@noinput", "@readonly").replace("@nooutput", "@writeonly");
+        java.util.regex.Pattern summary = java.util.regex.Pattern.compile("=== contract tests: .* ===");
+        for (String[] each : new String[][] {{"hexagonal", "java"}, {"layered", "kotlin"}}) {
+            String where = each[0] + " " + each[1];
+            File one = project(first, "contract");
+            java.util.regex.Matcher said = summary.matcher(run(one, each[0], each[1]));
+            File other = project(spelled, "contract");
+            java.util.regex.Matcher saidToo = summary.matcher(run(other, each[0], each[1]));
+            Map<String, String> tests = tree(one);
+            Map<String, String> testsToo = tree(other);
+            tests.keySet().removeIf(path -> !path.startsWith("src/test/"));
+            testsToo.keySet().removeIf(path -> !path.startsWith("src/test/"));
+            assertEquals(tests.keySet(), testsToo.keySet(), where);
+            for (String path : tests.keySet()) assertEquals(tests.get(path), testsToo.get(path), where + ": " + path);
+            assertTrue(said.find() && saidToo.find(), where);
+            assertEquals(said.group(), saidToo.group(), where);
+            String lantern = tests.get("src/test/" + each[1] + "/com/acme/shop/LanternContractTest."
+                    + ("java".equals(each[1]) ? "java" : "kt"));
+            assertTrue(lantern.contains("tally (@writeonly)"), lantern);
+            for (String line : new String[] {
+                "Lantern.seal: @readonly @writeonly - the export names its column",
+                "Lantern.layout @writeonly: no value is sent",
+                "Slot @writeonly: a composite key"
+            }) {
+                assertTrue(said.group().contains(line), line + "\n" + said.group());
+            }
+        }
+    }
+
+    /**
+     * The sign-in's answer and me show no password: the generated sign-in's answer to a principal made as
+     * signIn(role) makes it - from the model's row, or from newSignInRow, yours.
+     */
+    @Test
+    public void theSignInAnswersShowNoPassword() throws Exception {
+        File project = project(ACCESS, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/StaffContractTest.java");
+        assertTrue(
+                method(t, "signInShowsNoPassword")
+                        .contains("    @DisplayName(\"sign-in: neither the sign-in's answer nor me shows secret"
+                                + " (@password)\")\n"
+                                + "    void signInShowsNoPassword() throws Exception {\n"
+                                + "        assertShowsNone(signInAnswer(null), obj(\"secret\", null));\n"
+                                + "        Caller caller = signIn(null);\n"
+                                + "        assertShowsNone(sentBy(caller, reading(STAFF, \"me\")), obj(\"secret\","
+                                + " null));\n"
+                                + "    }\n"),
+                t);
+        assertTrue(method(t, "answersShowNoWriteOnlyField").contains("\"secret\", row.get(\"secret\")"), t);
+        assertFalse(read(project, "src/test/java/com/acme/shop/DealContractTest.java")
+                .contains("signInShowsNoPassword"));
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains("    protected MvcResult signInAnswer(String role) throws Exception {\n"
+                        + "        Map<String, Object> principal = "),
+                s);
+        assertTrue(
+                s.indexOf("protected Caller signIn(String role)") < s.indexOf("protected MvcResult signInAnswer("), s);
+
+        File kotlin = project(ACCESS, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/StaffContractTest.kt");
+        assertTrue(
+                method(k, "signInShowsNoPassword")
+                        .contains("        assertShowsNone(signInAnswer(null), obj(\"secret\", null))\n"
+                                + "        val caller = signIn(null)\n"
+                                + "        assertShowsNone(sentBy(caller, reading(STAFF, \"me\")), obj(\"secret\","
+                                + " null))\n"),
+                k);
+        String ks = read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(
+                ks.contains("    protected fun signInAnswer(role: String?): MvcResult {\n        val principal = obj("),
+                ks);
+        File ktSupport = new File(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        Files.write(ktSupport.toPath(), atTheEnd(ks, SIGN_IN_ROW_KT).getBytes(StandardCharsets.UTF_8));
+        run(kotlin, "hexagonal", "kotlin");
+        assertTrue(read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt")
+                .contains("    protected fun signInAnswer(role: String?): MvcResult {\n"
+                        + "        val principal = signInRow(role)\n"));
+
+        // newSignInRow on disk: the principal it makes is signed in.
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        Files.write(support.toPath(), atTheEnd(s, SIGN_IN_ROW).getBytes(StandardCharsets.UTF_8));
+        run(project, "hexagonal", "java");
+        String yours = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                yours.contains("    protected MvcResult signInAnswer(String role) throws Exception {\n"
+                        + "        Map<String, Object> principal = signInRow(role);\n"),
+                yours);
+        assertTrue(read(project, "src/test/java/com/acme/shop/StaffContractTest.java")
+                .contains("    void signInShowsNoPassword() throws Exception {\n"));
+    }
+
+    /**
+     * A write-only part of an embedded value is looked for at its path, by name, where the DTO carries the value
+     * (hexagonal) - in the export, in the value's cell. Layered JPA leaves a value without @dto out of the DTO.
+     */
+    @Test
+    public void aWriteOnlyPartOfAValueIsCheckedByName() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Wallet:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      cardNo:   string(30) @writeonly",
+                "      cardKind: string(10)",
+                "",
+                "  Vault:",
+                "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+                "    fields:",
+                "      vaultId: long @id @sequence",
+                "      note:    string(40) @writeonly",
+                "      wallet:  Wallet @Embedded",
+                "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/VaultContractTest.java");
+        for (String name : new String[] {"answersShowNoWriteOnlyField", "exportShowsNoWriteOnlyField"}) {
+            String m = method(t, name);
+            assertTrue(m.contains("        row.put(\"wallet\", obj(\"cardNo\", text(12)));\n"), m);
+            assertTrue(m.contains("\"wallet\", obj(\"cardNo\", null)"), m);
+        }
+        assertTrue(method(t, "answersShowNoWriteOnlyField").contains("wallet.cardNo (@writeonly)"), t);
+        // In the file the value is one column, asked for by its name and titled by it: a title is a label otherwise.
+        String x = method(t, "exportShowsNoWriteOnlyField");
+        assertTrue(
+                x.contains(
+                        "        assertShowsNone(exportOf(VAULT, obj(\"search\", obj(\"vaultId\", id), \"columns\","
+                                + " list(\"wallet\"), \"headers\", list(\"wallet\"))), obj(\"wallet\", obj(\"cardNo\", null)));\n"),
+                x);
+        assertFalse(t.contains("list(\"cardNo\")"), t);
+
+        File layered = project(model, "contract");
+        run(layered, "layered", "java");
+        String l = method(
+                read(layered, "src/test/java/com/acme/shop/VaultContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(l.contains("\"note\", row.get(\"note\")"), l);
+        assertFalse(l.contains("cardNo"), l);
+        assertFalse(l.contains("wallet"), l);
+    }
+
+    /** ACCESS, with entities whose answers are not all served or let in, and one no row of which is made. */
+    private static final String UNANSWERED = ACCESS
+            + String.join(
+                    "\n",
+                    "  Notice:",
+                    "    meta: entity @root @editable @expose(pageSize=20,"
+                            + " methods=\"create,read,search,update,delete,export\") @access(read=public, create=none,"
+                            + " update=admin, delete=admin)",
+                    "    fields:",
+                    "      noticeId: long @id @sequence",
+                    "      title:    string(50)!",
+                    "      memo:     string(40) @writeonly",
+                    "",
+                    "  Inbox:",
+                    "    meta: entity @root @editable @expose(pageSize=20,"
+                            + " methods=\"create,read,search,update,delete,export\") @access(read=none, create=public,"
+                            + " update=none, delete=admin)",
+                    "    fields:",
+                    "      inboxId: long @id @sequence",
+                    "      note:    string(40) @writeonly",
+                    "",
+                    "  Drop:",
+                    "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,update,delete\")",
+                    "    fields:",
+                    "      dropId: long @id @sequence",
+                    "      note:   string(40) @writeonly",
+                    "");
+
+    /**
+     * No row is made with the values where the API takes no create and the project makes none: said, per field;
+     * where newNoticeRow() makes one and the update is served, the values are sent by the update. An answer the
+     * API does not serve, or the default caller may not have (none), is not checked.
+     */
+    @Test
+    public void whereNoRowIsMadeTheAnswersAreSaidNotChecked() throws Exception {
+        File project = project(UNANSWERED, "contract");
+        String log = run(project, "hexagonal", "java");
+        assertTrue(
+                log.contains("Notice.memo @writeonly: not checked in any answer - its API takes no create"
+                        + " (create=none), so no row is made with the value"),
+                log);
+        File notice = new File(project, "src/test/java/com/acme/shop/NoticeContractTest.java");
+        assertFalse(notice.exists()
+                && read(project, "src/test/java/com/acme/shop/NoticeContractTest.java")
+                        .contains("answersShowNoWriteOnlyField"));
+        // The other entities of the model get theirs.
+        assertTrue(read(project, "src/test/java/com/acme/shop/StaffContractTest.java")
+                .contains("    void answersShowNoWriteOnlyField() throws Exception {\n"));
+        // read=none, update=none: the create's answer alone; its export neither, though the controller serves it.
+        String i = read(project, "src/test/java/com/acme/shop/InboxContractTest.java");
+        String a = method(i, "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("    @DisplayName(\"answers: no create answer shows note (@writeonly)\")\n"), a);
+        assertTrue(a.contains("        assertShowsNone(created, hidden);\n"), a);
+        assertFalse(a.contains("read(INBOX"), a);
+        assertFalse(a.contains("search(INBOX"), a);
+        assertFalse(a.contains("put(INBOX"), a);
+        assertFalse(i.contains("exportShowsNoWriteOnlyField"), i);
+        // The API serves no read and no search: the create's and the update's answers.
+        String d = method(
+                read(project, "src/test/java/com/acme/shop/DropContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                d.contains("    @DisplayName(\"answers: no create or update answer shows note (@writeonly)\")\n"), d);
+        assertFalse(d.contains("read(DROP"), d);
+        assertTrue(d.contains("        MvcResult updated = put(DROP, changed);\n"), d);
+
+        // Alone, Inbox's test of the create's answer needs none of the reads: the support class has no block of them.
+        File alone = project(
+                String.join(
+                        "\n",
+                        "entity:",
+                        "  Inbox:",
+                        "    meta: entity @root @editable @expose(pageSize=20,"
+                                + " methods=\"create,read,search,update,delete,export\") @access(read=none,"
+                                + " create=public, update=none, delete=admin)",
+                        "    fields:",
+                        "      inboxId: long @id @sequence",
+                        "      note:    string(40) @writeonly",
+                        ""),
+                "contract");
+        run(alone, "hexagonal", "java");
+        String only = read(alone, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                only.contains("    protected void assertShowsNone(MvcResult result, Map<String, Object> hidden)"),
+                only);
+        assertFalse(only.contains("    // ---- the reads of the tests of what no answer shows\n"), only);
+
+        // newNoticeRow() on disk: the update sends the values, and its answer, the read and the search are checked.
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String row = "\n    protected Map<String, Object> newNoticeRow() throws Exception {\n"
+                + "        return obj(\"noticeId\", 1L);\n"
+                + "    }\n";
+        Files.write(
+                support.toPath(),
+                atTheEnd(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java"), row)
+                        .getBytes(StandardCharsets.UTF_8));
+        String again = run(project, "hexagonal", "java");
+        assertFalse(again.contains("Notice.memo @writeonly: not checked in any answer"), again);
+        String n = method(
+                read(project, "src/test/java/com/acme/shop/NoticeContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                n.contains("    @DisplayName(\"answers: no update, read or search answer shows memo (@writeonly)\")\n"),
+                n);
+        assertTrue(
+                n.contains("        Object id = noticeRow();\n"
+                        + "        Map<String, Object> row = obj(\"noticeId\", id);\n"
+                        + "        row.put(\"memo\", text(12));\n"),
+                n);
+        assertTrue(
+                n.contains("        MvcResult updated = put(NOTICE, row);\n"
+                        + "        assertUpdated(updated);\n"
+                        + "        assertShowsNone(updated, hidden);\n"
+                        + "        assertShowsNone(read(NOTICE, id), hidden);\n"
+                        + "        assertShowsNone(search(NOTICE, obj(\"noticeId\", id)), hidden);\n"),
+                n);
+        assertFalse(n.contains("post(NOTICE"), n);
+        // Its export: of the row the update gave the values.
+        String x = method(
+                read(project, "src/test/java/com/acme/shop/NoticeContractTest.java"), "exportShowsNoWriteOnlyField");
+        assertTrue(
+                x.contains(
+                        "        Object id = noticeRow();\n"
+                                + "        Map<String, Object> row = obj(\"noticeId\", id);\n"
+                                + "        row.put(\"memo\", text(12));\n"
+                                + "        Map<String, Object> hidden = obj(\"memo\", row.get(\"memo\"));\n"
+                                + "        assertUpdated(put(NOTICE, row));\n"
+                                + "        assertRefused(exportOf(NOTICE, obj(\"columns\", list(\"memo\"))), 400, \"export.no-such-column\");\n"
+                                + "        assertShowsNone(exportOf(NOTICE, obj(\"search\", obj(\"noticeId\", id))), hidden);\n"),
+                x);
+    }
+
+    /** A root with a lifecycle: the first move listed is not given from where it starts, the second is. */
+    private static final String MOVES = String.join(
+            "\n",
+            "enumeration:",
+            "  ParcelStatus:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code:  string(3) @code",
+            "      label: string(20)",
+            "    enum:",
+            "      NEW:    NEW, New",
+            "      PACKED: PCK, Packed",
+            "      SENT:   SNT, Sent",
+            "",
+            "entity:",
+            "  Parcel:",
+            "    meta: entity @root @expose(20)",
+            "    fields:",
+            "      parcelId: long @id @sequence",
+            "      status:   ParcelStatus",
+            "      memo:     string(40) @writeonly",
+            "    states:",
+            "      status:",
+            "        initial: NEW",
+            "        ship:    PACKED -> SENT",
+            "        pack:    NEW -> PACKED",
+            "");
+
+    /**
+     * Where a new row is given a move from where its lifecycles start, the move's answer shows no field of these
+     * either - one move, the first the row is given; none where its level is none.
+     */
+    @Test
+    public void aCommandsAnswerShowsNoneOfThem() throws Exception {
+        File project = project(MOVES, "contract");
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/ParcelContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                a.contains(
+                        "    @DisplayName(\"answers: no create, read, search or command answer shows memo (@writeonly)\")\n"),
+                a);
+        assertTrue(a.contains("        assertShowsNone(command(PARCEL, id, \"pack\", null), hidden);\n"), a);
+        assertFalse(a.contains("\"ship\""), a);
+        // pack=none: nobody is given it, the default caller neither.
+        File none = project(
+                MOVES.replace(
+                        "@root @expose(20)",
+                        "@root @expose(20) @access(read=public, create=public, pack=none, ship=none)"),
+                "contract");
+        run(none, "hexagonal", "java");
+        String n = method(
+                read(none, "src/test/java/com/acme/shop/ParcelContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                n.contains("    @DisplayName(\"answers: no create, read or search answer shows memo (@writeonly)\")\n"),
+                n);
+        assertFalse(n.contains("command("), n);
+    }
+
+    /** Labels in English: the export titles each column by its label, not by its name. */
+    private static final String LABELLED = String.join(
+            "\n",
+            "entity:",
+            "  Pouch:",
+            "    meta: entity @embeddable -- Pouch",
+            "    fields:",
+            "      cardNo:   string(30) @writeonly -- Card number",
+            "      cardKind: string(10) -- Card kind",
+            "",
+            "  Satchel:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\") --"
+                    + " Satchel",
+            "    fields:",
+            "      satchelId: long @id @sequence",
+            "      title:     string(30) -- Title",
+            "      code:      string(40) @writeonly -- Code",
+            "      pouch:     Pouch @Embedded -- Pouch",
+            "");
+
+    /**
+     * The export titles a column by its label where the model has one, so no check of the file reads a title: a
+     * field is no column as the export refuses to give it, the default file holds none of the values sent, and an
+     * embedded value's cell is read in a file that asks for that one column, titled by its name - which must be
+     * there, its cells JSON objects.
+     */
+    @Test
+    public void anExportTitledByLabelsIsCheckedByName() throws Exception {
+        File project = project(LABELLED, "contract", "jpa", "labelLanguage: en");
+        run(project, "hexagonal", "java");
+        String x = method(
+                read(project, "src/test/java/com/acme/shop/SatchelContractTest.java"), "exportShowsNoWriteOnlyField");
+        assertTrue(x.contains("        Map<String, Object> hidden = obj(\"code\", row.get(\"code\"));\n"), x);
+        assertTrue(
+                x.contains("    @DisplayName(\"export: no column of the file is code, and no cell of the file shows"
+                        + " pouch.cardNo; asking for one is refused (400 export.no-such-column)\")\n"),
+                x);
+        assertTrue(
+                x.contains(
+                        "        assertRefused(exportOf(SATCHEL, obj(\"columns\", list(\"code\"))), 400, \"export.no-such-column\");\n"
+                                + "        assertShowsNone(exportOf(SATCHEL, obj(\"search\", obj(\"satchelId\", id))), hidden);\n"
+                                + "        assertShowsNone(exportOf(SATCHEL, obj(\"search\", obj(\"satchelId\", id), \"columns\","
+                                + " list(\"pouch\"), \"headers\", list(\"pouch\"))), obj(\"pouch\", obj(\"cardNo\", null)));\n"),
+                x);
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(s.contains("() -> \"the file holds no row: \" + said"), s);
+        assertTrue(s.contains("() -> \"the file has no column \" + en.getKey() + \": \" + said"), s);
+        assertTrue(s.contains(" is no JSON object: "), s);
+        // A value looked inside that a row holds as no object fails: its parts could be in it.
+        assertTrue(s.contains(" as no object, so its parts cannot be looked for: "), s);
+        // No title is compared with a name.
+        assertFalse(s.contains("the file has a column"), s);
+
+        File kotlin = project(LABELLED, "contract", "jpa", "labelLanguage: en");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/SatchelContractTest.kt"), "exportShowsNoWriteOnlyField");
+        assertTrue(
+                k.contains(
+                        "        assertShowsNone(exportOf(SATCHEL, obj(\"search\", obj(\"satchelId\", id), \"columns\","
+                                + " list(\"pouch\"), \"headers\", list(\"pouch\"))), obj(\"pouch\", obj(\"cardNo\", null)))\n"),
+                k);
+        String ks = read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(ks.contains("{ \"the file holds no row: $said\" }"), ks);
+        assertTrue(ks.contains("{ \"the file has no column $name: $said\" }"), ks);
+        assertTrue(ks.contains(" is no JSON object: "), ks);
+        assertTrue(ks.contains(" as no object, so its parts cannot be looked for: "), ks);
+        assertFalse(ks.contains("the file has a column"), ks);
+    }
+
+    /**
+     * A write-only relation to an entity whose create is the administrator's, nothing else guarded: the answers' test
+     * makes that row, so the support class signs the administrator in to make it.
+     */
+    @Test
+    public void aRowARelationKeyPointsAtIsMadeAsItsEntityAllows() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Holder:",
+                "    meta: entity @root @editable @expose(20) @access(create=admin, read=public)",
+                "    fields:",
+                "      holderId: long @id @sequence",
+                "",
+                "  Vault:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      vaultId: long @id @sequence",
+                "      title:   string(30)",
+                "      payee:   Holder @ManyToOne @writeonly",
+                "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        String t = read(project, "src/test/java/com/acme/shop/VaultContractTest.java");
+        assertTrue(
+                method(t, "answersShowNoWriteOnlyField").contains("createdId(HOLDER, newHolder(), \"holderId\")"), t);
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(s.contains("return asSystem(builder);"), s);
+
+        File kotlin = project(model, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/VaultContractTest.kt");
+        assertTrue(
+                method(k, "answersShowNoWriteOnlyField").contains("createdId(HOLDER, newHolder(), \"holderId\")"), k);
+        String ks = read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(ks.contains("return asSystem(builder)"), ks);
+    }
+
+    /**
+     * Roots whose searches answer DTOs of their own - with an export, without one, an export without a search - beside
+     * one whose @searchResult DTO is the entity's own, and a value its DTO leaves out of the JSON.
+     */
+    private static final String OWN_ROWS = String.join(
+            "\n",
+            "entity:",
+            "  Purse:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      cardNo: string(30) @writeonly",
+            "      kind:   string(10)",
+            "",
+            "  Tote:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      toteId: long @id @sequence",
+            "      title:  string(30)",
+            "      pin:    string(255) @password",
+            "      purse:  Purse @Embedded",
+            "",
+            "  Chest:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+            "    fields:",
+            "      chestId: long @id @sequence",
+            "      title:   string(30)",
+            "      pin:     string(255) @password",
+            "",
+            "  Box:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,update,delete,export\")",
+            "    fields:",
+            "      boxId: long @id @sequence",
+            "      title: string(30)",
+            "      pin:   string(255) @password",
+            "",
+            "  Bin:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      binId: long @id @sequence",
+            "      title: string(30)",
+            "      pin:   string(255) @password",
+            "",
+            "  Tuff:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      tuffId: long @id @sequence",
+            "      title:  string(30)",
+            "      purse:  Purse @Embedded @jsonignore",
+            "",
+            "dto:",
+            "  ToteRowDTO:",
+            "    meta: dto @searchResult(Tote)",
+            "    fields:",
+            "      toteId: long",
+            "      title:  string(30)",
+            "",
+            "  ChestRowDTO:",
+            "    meta: dto @searchResult(Chest)",
+            "    fields:",
+            "      chestId: long",
+            "      title:   string(30)",
+            "",
+            "  BoxRowDTO:",
+            "    meta: dto @searchResult(Box)",
+            "    fields:",
+            "      boxId: long",
+            "      title: string(30)",
+            "",
+            "  BinDTO:",
+            "    meta: dto @template(Bin) @searchResult(Bin)",
+            "");
+
+    /**
+     * An entity whose search answers a DTO of its own (@searchResult): neither the search's answer nor the export's
+     * file is checked by the tests of what no answer shows, its other answers are, and the summary says so, as far as
+     * the API serves a search and an export. One whose @searchResult DTO is the entity's own is checked as any other.
+     */
+    @Test
+    public void aSearchsDtoOfItsOwnIsNotCheckedHere() throws Exception {
+        String both =
+                "Tote: its search answers with ToteRowDTO, a DTO of its own, so neither the search's answer nor the"
+                        + " export's file is checked here for its hidden fields";
+        File project = project(OWN_ROWS, "contract");
+        String log = run(project, "hexagonal", "java");
+        String tote = read(project, "src/test/java/com/acme/shop/ToteContractTest.java");
+        String a = method(tote, "answersShowNoWriteOnlyField");
+        assertTrue(
+                a.contains(
+                        "    @DisplayName(\"answers: no create, read or update answer shows purse.cardNo (@writeonly),"
+                                + " pin (@password)\")\n"),
+                a);
+        assertTrue(a.contains("        assertShowsNone(created, hidden);\n"), a);
+        assertTrue(a.contains("        assertShowsNone(read(TOTE, id), hidden);\n"), a);
+        assertTrue(a.contains("        MvcResult updated = put(TOTE, changed);\n"), a);
+        assertFalse(a.contains("search(TOTE"), a);
+        assertFalse(tote.contains("exportShowsNoWriteOnlyField"), tote);
+        assertTrue(log.contains(both), log);
+        assertTrue(
+                log.contains("Chest: its search answers with ChestRowDTO, a DTO of its own, so the search's answer is"
+                        + " not checked here for its hidden fields"),
+                log);
+        assertTrue(
+                log.contains("Box: its search answers with BoxRowDTO, a DTO of its own, so the export's file is not"
+                        + " checked here for its hidden fields"),
+                log);
+        assertTrue(read(project, "src/test/java/com/acme/shop/ShopContractSupport.java")
+                .contains(both));
+        String bin = read(project, "src/test/java/com/acme/shop/BinContractTest.java");
+        assertTrue(
+                method(bin, "answersShowNoWriteOnlyField")
+                        .contains("        assertShowsNone(search(BIN, obj(\"binId\", id)), hidden);\n"),
+                bin);
+        assertTrue(bin.contains("    void exportShowsNoWriteOnlyField() throws Exception {\n"), bin);
+
+        File kotlin = project(OWN_ROWS, "contract");
+        String klog = run(kotlin, "hexagonal", "kotlin");
+        String kt = read(kotlin, "src/test/kotlin/com/acme/shop/ToteContractTest.kt");
+        assertTrue(
+                method(kt, "answersShowNoWriteOnlyField").contains("        assertShowsNone(read(TOTE, id), hidden)\n"),
+                kt);
+        assertFalse(method(kt, "answersShowNoWriteOnlyField").contains("search(TOTE"), kt);
+        assertFalse(kt.contains("exportShowsNoWriteOnlyField"), kt);
+        assertTrue(klog.contains(both), klog);
+        String kb = read(kotlin, "src/test/kotlin/com/acme/shop/BinContractTest.kt");
+        assertTrue(
+                method(kb, "answersShowNoWriteOnlyField")
+                        .contains("        assertShowsNone(search(BIN, obj(\"binId\", id)), hidden)\n"),
+                kb);
+        assertTrue(kb.contains("    fun exportShowsNoWriteOnlyField() {\n"), kb);
+    }
+
+    /**
+     * A value the DTO leaves out of its JSON (@jsonignore) is no column of the export's file either: its column is
+     * refused like a field's, not read - the application refuses it.
+     */
+    @Test
+    public void aValueTheJsonLeavesOutIsRefusedAsAColumn() throws Exception {
+        String display = "    @DisplayName(\"export: no column of the file is purse; asking for one is refused (400"
+                + " export.no-such-column)\")\n";
+        File project = project(OWN_ROWS, "contract");
+        run(project, "hexagonal", "java");
+        String x = method(
+                read(project, "src/test/java/com/acme/shop/TuffContractTest.java"), "exportShowsNoWriteOnlyField");
+        assertTrue(x.contains(display), x);
+        assertTrue(
+                x.contains("        assertRefused(exportOf(TUFF, obj(\"columns\", list(\"purse\"))), 400,"
+                        + " \"export.no-such-column\");\n"),
+                x);
+        assertFalse(x.contains("\"headers\""), x);
+
+        File kotlin = project(OWN_ROWS, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/TuffContractTest.kt"), "exportShowsNoWriteOnlyField");
+        assertTrue(k.contains(display), k);
+        assertTrue(
+                k.contains("        assertRefused(exportOf(TUFF, obj(\"columns\", list(\"purse\"))), 400,"
+                        + " \"export.no-such-column\")\n"),
+                k);
+        assertFalse(k.contains("\"headers\""), k);
+    }
+
+    /**
+     * Roots whose DTOs keep nulls (@template, @includenull) and leave a value out of the JSON natively (a dto: line of
+     * the env.yml's annotations: JsonIgnore, WRITE_ONLY).
+     */
+    private static final String KEPT_NULLS = String.join(
+            "\n",
+            "entity:",
+            "  Satchel:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      cardNo: string(30) @writeonly",
+            "      kind:   string(10)",
+            "",
+            "  Lava:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      lavaId: long @id @sequence",
+            "      title:  string(30)",
+            "      pin:    string(255) @password",
+            "      memo:   string(40) @noinput @nooutput",
+            "      seal:   string(40) @readonly @writeonly",
+            "",
+            "  Pyrite:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      pyriteId: long @id @sequence",
+            "      title:    string(30)",
+            "      satchel:  Satchel @Embedded @env:hidejson",
+            "",
+            "  Marl:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      marlId:  long @id @sequence",
+            "      title:   string(30)",
+            "      satchel: Satchel @Embedded @env:wonly",
+            "",
+            "dto:",
+            "  LavaDTO:",
+            "    meta: dto @template(Lava) @includenull",
+            "");
+
+    /** The env.yml annotations that leave a value out of the JSON natively. */
+    private static final String[] OUT_OF_JSON = {
+        "annotations:",
+        "  hidejson: \"@dto:com.fasterxml.jackson.annotation.JsonIgnore\"",
+        "  wonly: \"@dto:com.fasterxml.jackson.annotation.JsonProperty(access ="
+                + " com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)\""
+    };
+
+    /**
+     * A DTO that keeps nulls writes a field no answer shows, and no request writes either, as its name with null: that
+     * holds no value, so the support class looks for none under the name - not for the name itself.
+     */
+    @Test
+    public void aNameShownWithNullHoldsNoValue() throws Exception {
+        File project = project(KEPT_NULLS, "contract", "jpa", OUT_OF_JSON);
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/LavaContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                a.contains(
+                        "        Map<String, Object> hidden = obj(\"pin\", row.get(\"pin\"), \"memo\", row.get(\"memo\"), \"seal\","
+                                + " row.get(\"seal\"));\n"),
+                a);
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                s.contains(
+                        "            Assertions.assertNull(row.get(name), () -> \"the answer shows \" + path + name + \": \""
+                                + " + said);\n"),
+                s);
+        assertFalse(s.contains("row.containsKey(name)"), s);
+
+        File kotlin = project(KEPT_NULLS, "contract", "jpa", OUT_OF_JSON);
+        run(kotlin, "hexagonal", "kotlin");
+        String k = read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(
+                k.contains("            Assertions.assertNull(row[name]) { \"the answer shows $path$name: $said\" }\n"),
+                k);
+        assertFalse(k.contains("row.containsKey(name)"), k);
+    }
+
+    /**
+     * A value a native dto: line leaves out of the JSON - JsonIgnore, WRITE_ONLY - is no column of the export's file:
+     * its column is refused like a field's, not read.
+     */
+    @Test
+    public void aValueJsonLeavesOutNativelyIsRefusedAsAColumn() throws Exception {
+        File project = project(KEPT_NULLS, "contract", "jpa", OUT_OF_JSON);
+        run(project, "hexagonal", "java");
+        File kotlin = project(KEPT_NULLS, "contract", "jpa", OUT_OF_JSON);
+        run(kotlin, "hexagonal", "kotlin");
+        for (String[] each : new String[][] {{"Pyrite", "PYRITE"}, {"Marl", "MARL"}}) {
+            String x = method(
+                    read(project, "src/test/java/com/acme/shop/" + each[0] + "ContractTest.java"),
+                    "exportShowsNoWriteOnlyField");
+            assertTrue(
+                    x.contains(
+                            "    @DisplayName(\"export: no column of the file is satchel; asking for one is refused (400"
+                                    + " export.no-such-column)\")\n"),
+                    x);
+            assertTrue(
+                    x.contains("        assertRefused(exportOf(" + each[1]
+                            + ", obj(\"columns\", list(\"satchel\"))), 400," + " \"export.no-such-column\");\n"),
+                    x);
+            assertFalse(x.contains("\"headers\""), x);
+            String k = method(
+                    read(kotlin, "src/test/kotlin/com/acme/shop/" + each[0] + "ContractTest.kt"),
+                    "exportShowsNoWriteOnlyField");
+            assertTrue(
+                    k.contains("        assertRefused(exportOf(" + each[1]
+                            + ", obj(\"columns\", list(\"satchel\"))), 400," + " \"export.no-such-column\")\n"),
+                    k);
+            assertFalse(k.contains("\"headers\""), k);
+        }
+    }
+
+    /**
+     * Values whose native dto: lines keep them in the JSON - JsonIgnoreProperties, JsonIgnore(false) - beside one a
+     * simple JsonIgnore leaves out.
+     */
+    private static final String KEPT_IN_JSON = String.join(
+            "\n",
+            "entity:",
+            "  Pannier:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      cardNo: string(30) @writeonly",
+            "      kind:   string(10)",
+            "",
+            "  Loess:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      loessId: long @id @sequence",
+            "      title:   string(30)",
+            "      pannier: Pannier @Embedded @env:ignoreprops",
+            "",
+            "  Chalk:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      chalkId: long @id @sequence",
+            "      title:   string(30)",
+            "      pannier: Pannier @Embedded @dto:com.fasterxml.jackson.annotation.JsonIgnore(false)",
+            "",
+            "  Flint:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      flintId: long @id @sequence",
+            "      title:   string(30)",
+            "      pannier: Pannier @Embedded @dto:JsonIgnore(value = true)",
+            "");
+
+    /**
+     * Out of the JSON is what the annotation says, not its name's text: JsonIgnoreProperties and JsonIgnore(false) keep
+     * the value in, so its part is looked for in its cells and its column is not refused; JsonIgnore(value = true),
+     * by its simple name, leaves it out.
+     */
+    @Test
+    public void aValueTheJsonKeepsHasItsCellsChecked() throws Exception {
+        String[] config = {
+            "annotations:",
+            "  ignoreprops: \"@dto:com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)\""
+        };
+        File project = project(KEPT_IN_JSON, "contract", "jpa", config);
+        run(project, "hexagonal", "java");
+        File kotlin = project(KEPT_IN_JSON, "contract", "jpa", config);
+        run(kotlin, "hexagonal", "kotlin");
+        for (String[] each : new String[][] {{"Loess", "LOESS", "loessId"}, {"Chalk", "CHALK", "chalkId"}}) {
+            String x = method(
+                    read(project, "src/test/java/com/acme/shop/" + each[0] + "ContractTest.java"),
+                    "exportShowsNoWriteOnlyField");
+            assertTrue(
+                    x.contains("        assertShowsNone(exportOf(" + each[1] + ", obj(\"search\", obj(\"" + each[2]
+                            + "\", id),"
+                            + " \"columns\", list(\"pannier\"), \"headers\", list(\"pannier\"))), obj(\"pannier\", obj(\"cardNo\","
+                            + " null)));\n"),
+                    x);
+            assertFalse(x.contains("list(\"pannier\"))), 400"), x);
+            String k = method(
+                    read(kotlin, "src/test/kotlin/com/acme/shop/" + each[0] + "ContractTest.kt"),
+                    "exportShowsNoWriteOnlyField");
+            assertTrue(
+                    k.contains("        assertShowsNone(exportOf(" + each[1] + ", obj(\"search\", obj(\"" + each[2]
+                            + "\", id),"
+                            + " \"columns\", list(\"pannier\"), \"headers\", list(\"pannier\"))), obj(\"pannier\", obj(\"cardNo\","
+                            + " null)))\n"),
+                    k);
+            assertFalse(k.contains("list(\"pannier\"))), 400"), k);
+        }
+        String f = method(
+                read(project, "src/test/java/com/acme/shop/FlintContractTest.java"), "exportShowsNoWriteOnlyField");
+        assertTrue(
+                f.contains("        assertRefused(exportOf(FLINT, obj(\"columns\", list(\"pannier\"))), 400,"
+                        + " \"export.no-such-column\");\n"),
+                f);
+        assertFalse(f.contains("\"headers\""), f);
+    }
+
+    /** An enumeration coded by a number, as a field and as a part of an embedded value no answer shows. */
+    private static final String NUMBER_CODED = String.join(
+            "\n",
+            "enumeration:",
+            "  Tempo:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: int",
+            "      name: string(20)",
+            "    enum:",
+            "      SLOW: 10,Slow",
+            "      FAST: 20,Fast",
+            "",
+            "entity:",
+            "  Creel:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      pace: Tempo @writeonly",
+            "      kind: string(10)",
+            "",
+            "  Gabbro:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      gabbroId: long @id @sequence",
+            "      title:    string(30)",
+            "      tempo:    Tempo @writeonly",
+            "      gait:     Tempo!",
+            "      creel:    Creel @Embedded",
+            "");
+
+    /**
+     * A part of an embedded value is sent as the JSON writes its enumeration - by its code where that is a number -
+     * as a field is: the value's own spec does not know the enumeration's codes, the entity's does.
+     */
+    @Test
+    public void aNumberCodedPartIsSentByItsCode() throws Exception {
+        File project = project(NUMBER_CODED, "contract");
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/GabbroContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("        row.put(\"tempo\", 10);\n        row.put(\"creel\", obj(\"pace\", 10));\n"), a);
+        // What the row needs of the same enumeration is its first constant's code too: the DTO knows the codes.
+        assertTrue(
+                read(project, "src/test/java/com/acme/shop/GabbroContractTest.java")
+                        .contains("        return obj(\"gait\", 10);\n"),
+                a);
+        assertTrue(a.contains("        changed.put(\"creel\", obj(\"pace\", 10));\n"), a);
+        assertFalse(a.contains("\"SLOW\""), a);
+        String x = method(
+                read(project, "src/test/java/com/acme/shop/GabbroContractTest.java"), "exportShowsNoWriteOnlyField");
+        assertTrue(x.contains("        row.put(\"creel\", obj(\"pace\", 10));\n"), x);
+
+        File kotlin = project(NUMBER_CODED, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/GabbroContractTest.kt"), "answersShowNoWriteOnlyField");
+        assertTrue(k.contains("        row[\"creel\"] = obj(\"pace\", 10)\n"), k);
+        assertFalse(k.contains("\"SLOW\""), k);
+        assertTrue(
+                read(kotlin, "src/test/kotlin/com/acme/shop/GabbroContractTest.kt")
+                        .contains(
+                                "    private fun newGabbro(): MutableMap<String, Any?> =\n        obj(\"gait\", 10)\n"),
+                k);
+    }
+
+    /** Lists of values no answer shows: of text, of numbers, of an enumeration's constants. */
+    private static final String WRITE_ONLY_LISTS = String.join(
+            "\n",
+            "enumeration:",
+            "  Tempo:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: int",
+            "      name: string(20)",
+            "    enum:",
+            "      SLOW: 10,Slow",
+            "      FAST: 20,Fast",
+            "",
+            "entity:",
+            "  Talus:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+            "    fields:",
+            "      talusId: long @id @sequence",
+            "      title:   string(30)",
+            "      tags:    List<String> @writeonly",
+            "      counts:  List<Long> @writeonly",
+            "      paces:   List<Tempo> @writeonly",
+            "");
+
+    /**
+     * A list a request writes and no answer shows is sent with one member where the member is text, a number or an
+     * enumeration's constant: an answer that showed the stored list would show it. (A list a row needs members of is
+     * sent as the row is made, or the entity is skipped.)
+     */
+    @Test
+    public void aWriteOnlyListIsSentWithAMember() throws Exception {
+        File project = project(WRITE_ONLY_LISTS, "contract");
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/TalusContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                a.contains("        row.put(\"tags\", list(text(12)));\n"
+                        + "        row.put(\"counts\", list(num(\"1\")));\n"
+                        + "        row.put(\"paces\", list(10));\n"),
+                a);
+        assertTrue(a.contains("        changed.put(\"tags\", list(text(12)));\n"), a);
+        assertTrue(a.contains("obj(\"tags\", null, \"counts\", null, \"paces\", null)"), a);
+
+        File kotlin = project(WRITE_ONLY_LISTS, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/TalusContractTest.kt"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                k.contains("        row[\"tags\"] = list(text(12))\n        row[\"counts\"] = list(num(\"1\"))\n"), k);
+    }
+
+    /** Write-only lists with a least size: @size, @length; one of an enumeration with fewer constants than that. */
+    private static final String SIZED_LISTS = String.join(
+            "\n",
+            "enumeration:",
+            "  Tempo:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: int",
+            "      name: string(20)",
+            "    enum:",
+            "      SLOW: 10,Slow",
+            "      FAST: 20,Fast",
+            "",
+            "entity:",
+            "  Skarn:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")"
+                    + " @invariant(atMost.size <= 2, 'two at most') @invariant(none.size == 0, 'none')",
+            "    fields:",
+            "      skarnId: long @id @sequence",
+            "      title:   string(30)",
+            "      tags:    List<String> @writeonly @size(min=2, max=5)",
+            "      words:   List<String> @writeonly @length(min=3)",
+            "      counts:  List<Long> @writeonly @size(min=2)",
+            "      paces:   List<Tempo> @writeonly @size(min=2)",
+            "      many:    List<Tempo> @writeonly @size(min=3)",
+            "      pair:    List<Long> @writeonly @size(min=2, max=2)",
+            "      atMost:  List<String> @writeonly @size(min=2)",
+            "      none:    List<String> @writeonly",
+            "");
+
+    /**
+     * A list is sent with as many members as its least size asks for - text and numbers each their own value, an
+     * enumeration's constants in turn, again from the first where the list is the longer - no more than its most. A
+     * text member is no longer than the column takes: its most size is the column's length too (@Column(length = 5)).
+     */
+    @Test
+    public void aListWithALeastSizeIsSentWithThatMany() throws Exception {
+        File project = project(SIZED_LISTS, "contract");
+        String log = run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/SkarnContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                a.contains("        row.put(\"tags\", list(text(5), text(5)));\n"
+                        + "        row.put(\"words\", list(text(12), text(12), text(12)));\n"
+                        + "        row.put(\"counts\", list(num(\"1\"), num(\"2\")));\n"
+                        + "        row.put(\"paces\", list(10, 20));\n"
+                        + "        row.put(\"many\", list(10, 20, 10));\n"
+                        + "        row.put(\"pair\", list(num(\"1\"), num(\"2\")));\n"
+                        + "        row.put(\"atMost\", list(text(12), text(12)));\n"),
+                a);
+        assertTrue(a.contains("\"many\", null"), a);
+        assertFalse(log.contains("Skarn.many"), log);
+        // A promise of == 0 leaves no member: a list of one is sent for no row, and the summary says so.
+        assertFalse(a.contains("row.put(\"none\""), a);
+        assertTrue(
+                log.contains("Skarn.none @writeonly: no value is sent - its size bounds, 1 to 0, take no list"), log);
+
+        File kotlin = project(SIZED_LISTS, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/SkarnContractTest.kt"), "answersShowNoWriteOnlyField");
+        assertTrue(k.contains("        row[\"tags\"] = list(text(5), text(5))\n"), k);
+    }
+
+    /** Values whose parts are lists and number-coded enumerations, one of them write-only as a whole. */
+    private static final String LIST_PARTS = String.join(
+            "\n",
+            "enumeration:",
+            "  Tempo:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: int",
+            "      name: string(20)",
+            "    enum:",
+            "      SLOW: 10,Slow",
+            "      FAST: 20,Fast",
+            "",
+            "entity:",
+            "  Varve:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      kind:  string(10)",
+            "      paces: List<Tempo> @writeonly",
+            "      tags:  List<String> @writeonly @size(min=2)",
+            "",
+            "  Pod:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      pace: Tempo!",
+            "      kind: string(10) @column(pod_kind)",
+            "",
+            "  Wadi:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+            "    fields:",
+            "      wadiId: long @id @sequence",
+            "      title:  string(30)",
+            "      varve:  Varve @Embedded",
+            "      pod:    Pod @Embedded @writeonly",
+            "");
+
+    /**
+     * A part that is a list is sent as a field's list is, and an enumeration inside a value no answer shows as the
+     * JSON writes it: by its code.
+     */
+    @Test
+    public void aValuesListsAndCodesAreSentAsFieldsAre() throws Exception {
+        File project = project(LIST_PARTS, "contract");
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/WadiContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                a.contains(
+                        "        row.put(\"varve\", obj(\"paces\", list(10), \"tags\", list(text(12), text(12))));\n"),
+                a);
+        assertTrue(a.contains("        row.put(\"pod\", obj(\"pace\", 10));\n"), a);
+
+        File kotlin = project(LIST_PARTS, "contract");
+        run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/WadiContractTest.kt"), "answersShowNoWriteOnlyField");
+        assertTrue(
+                k.contains("        row[\"varve\"] = obj(\"paces\", list(10), \"tags\", list(text(12), text(12)))\n"),
+                k);
+    }
+
+    /**
+     * Fields and parts no value of which is made: a list of rows, one whose bounds take no list (a least size above a
+     * promise's most, below or at it, above @maxsize, a list that must stay empty), an enumeration with no
+     * constant, as a list's member and as a field, a unique enumeration, a time against the clock, a part of one,
+     * and a value whose required part cannot be made - as a part's, and as a value no answer shows whole.
+     */
+    private static final String UNSENT = String.join(
+            "\n",
+            "enumeration:",
+            "  Tempo:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: int",
+            "      name: string(20)",
+            "    enum:",
+            "      SLOW: 10,Slow",
+            "      FAST: 20,Fast",
+            "",
+            "  Hollow:",
+            "    meta: enum @db(code) @json(code)",
+            "    fields:",
+            "      code: int",
+            "      name: string(20)",
+            "    enum:",
+            "",
+            "entity:",
+            "  Leaf:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      leafId: long @id @sequence",
+            "      title:  string(20)",
+            "",
+            "  Pod:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      at:   time @writeonly @future @column(pod_at)",
+            "      kind: string(10)",
+            "",
+            "  Lock:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      wakeAt: time! @future",
+            "      code:   string(10) @writeonly",
+            "",
+            "  Latch:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      ringAt: time! @future",
+            "      memo:   string(10)",
+            "",
+            "  Weir:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")"
+                    + " @invariant(few.size <= 1, 'one at most')",
+            "    fields:",
+            "      weirId: long @id @sequence",
+            "      title:  string(30)",
+            "      few:    List<String> @writeonly @size(min=2)",
+            "",
+            "  Moor:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")"
+                    + " @invariant(tight.size < 2, 'at most one')",
+            "    fields:",
+            "      moorId: long @id @sequence",
+            "      title:  string(30)",
+            "      leaves: List<Leaf> @OneToMany @dtype(List<LeafDTO>) @writeonly",
+            "      tight:  List<String> @writeonly @size(min=2)",
+            "      capped: List<String> @writeonly @size(min=2) @maxsize(1)",
+            "      empty:  List<String> @writeonly @size(max=0)",
+            "      voids:  List<Hollow> @writeonly",
+            "      hollow: Hollow @writeonly",
+            "      tempo:  Tempo @writeonly @unique",
+            "      at:     time @writeonly @future",
+            "      pod:    Pod @Embedded",
+            "      lock:   Lock @Embedded",
+            "      latch:  Latch @Embedded @writeonly",
+            "");
+
+    /** What no value is made for is not sent, and the summary says why: its name is all the answers are checked for. */
+    @Test
+    public void whatNoValueIsMadeForIsNotSentAndIsSaid() throws Exception {
+        File project = project(UNSENT, "contract");
+        String log = run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/MoorContractTest.java"), "answersShowNoWriteOnlyField");
+        for (String name :
+                new String[] {"leaves", "tight", "capped", "empty", "voids", "hollow", "tempo", "at", "lock", "latch"
+                }) {
+            assertFalse(a.contains("row.put(\"" + name + "\""), a);
+        }
+        // The value is sent with what can be made of it: its part no answer shows is then looked for by name.
+        assertTrue(a.contains("        row.put(\"pod\", obj());\n"), a);
+        String said = " - so the answers are checked for its name only";
+        assertTrue(log.contains("Moor.leaves @writeonly: no value is sent - a list of rows" + said), log);
+        assertTrue(
+                log.contains("Moor.tight @writeonly: no value is sent - its size bounds, 2 to 1, take no list" + said),
+                log);
+        assertTrue(
+                log.contains("Moor.capped @writeonly: no value is sent - its size bounds, 2 to 1, take no list" + said),
+                log);
+        assertTrue(
+                log.contains("Moor.empty @writeonly: no value is sent - its size bounds, 1 to 0, take no list" + said),
+                log);
+        // An enumeration with no constant: nothing of it to send, as a list's member or as a field.
+        assertTrue(log.contains("Moor.voids @writeonly: no value is sent - Hollow has no constant" + said), log);
+        assertTrue(log.contains("Moor.hollow @writeonly: no value is sent - Hollow has no constant" + said), log);
+        assertTrue(
+                log.contains(
+                        "Moor.tempo @writeonly: no value is sent - tempo is unique, and the generator makes no value"
+                                + " of Tempo for each row" + said),
+                log);
+        assertTrue(log.contains("Moor.at @writeonly: no value is sent - the test makes no value of "), log);
+        assertTrue(log.contains("Moor.pod.at @writeonly: no value is sent - the test makes no value of "), log);
+        assertTrue(log.contains("Moor.lock.code @writeonly: no value is sent - its value takes wakeAt - "), log);
+        assertTrue(
+                log.contains(
+                        "Moor.latch @writeonly: no value is sent - its value takes ringAt - the test makes no value of"
+                                + " LocalTime for it" + said),
+                log);
+        String w = method(
+                read(project, "src/test/java/com/acme/shop/WeirContractTest.java"), "answersShowNoWriteOnlyField");
+        assertFalse(w.contains("row.put(\"few\""), w);
+        assertTrue(
+                log.contains("Weir.few @writeonly: no value is sent - its size bounds, 2 to 1, take no list" + said),
+                log);
+        File kotlin = project(UNSENT, "contract");
+        String klog = run(kotlin, "hexagonal", "kotlin");
+        assertTrue(klog.contains("Moor.voids @writeonly: no value is sent - Hollow has no constant" + said), klog);
+        assertTrue(klog.contains("Moor.hollow @writeonly: no value is sent - Hollow has no constant" + said), klog);
+    }
+
+    /** A value whose required part no answer shows and the test makes no value of. */
+    private static final String REQUIRED_PART = String.join(
+            "\n",
+            "entity:",
+            "  Lug:",
+            "    meta: entity @embeddable",
+            "    fields:",
+            "      at:   time! @writeonly @future",
+            "      kind: string(10)",
+            "",
+            "  Mortise:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+            "    fields:",
+            "      mortiseId: long @id @sequence",
+            "      title:     string(30)",
+            "      lug:       Lug @Embedded",
+            "");
+
+    /**
+     * A value cannot go without a required part, hidden or not: where the test makes none of it, the value is not
+     * sent - a value without it would be refused - and the summary says so.
+     */
+    @Test
+    public void aValueWhoseRequiredPartIsMadeOfNoneIsNotSent() throws Exception {
+        String line = "Mortise.lug.at @writeonly: no value is sent - its value takes at - the test makes no value of"
+                + " LocalTime for it - so the answers are checked for its name only";
+        File project = project(REQUIRED_PART, "contract");
+        String log = run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/MortiseContractTest.java"), "answersShowNoWriteOnlyField");
+        assertFalse(a.contains("row.put(\"lug\""), a);
+        assertTrue(a.contains("\"lug\", obj(\"at\", null)"), a);
+        assertTrue(log.contains(line), log);
+
+        File kotlin = project(REQUIRED_PART, "contract");
+        String klog = run(kotlin, "hexagonal", "kotlin");
+        String k = method(
+                read(kotlin, "src/test/kotlin/com/acme/shop/MortiseContractTest.kt"), "answersShowNoWriteOnlyField");
+        assertFalse(k.contains("row[\"lug\"]"), k);
+        assertTrue(klog.contains(line), klog);
+    }
+
+    /**
+     * A field whose column holds JSON (JPA) - the json type, a columndef of json, a jdbctype of JSON - is sent no
+     * value: the test makes no JSON, and text the column refuses would stop the row. (An entity with a jsonb column is
+     * skipped: H2 makes none.) MyBatis and MongoDB read neither word: the field holds text there, and is sent text.
+     */
+    @Test
+    public void aJsonColumnIsSentWithNoValue() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Bezel:",
+                "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+                "    fields:",
+                "      bezelId: long @id @sequence",
+                "      title:   string(30)",
+                "      setup:   json @writeonly",
+                "      layout:  string(200) @columndef(json) @writeonly",
+                "      doc:     string(200) @jdbctype(JSON) @writeonly",
+                "      plain:   string(30) @jdbctype(VARCHAR) @writeonly",
+                "      note:    string(30) @writeonly",
+                "");
+        File project = project(model, "contract");
+        String log = run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/BezelContractTest.java"), "answersShowNoWriteOnlyField");
+        assertFalse(a.contains("row.put(\"setup\""), a);
+        assertFalse(a.contains("row.put(\"layout\""), a);
+        assertTrue(a.contains("row.put(\"note\", text(12));"), a);
+        assertFalse(a.contains("row.put(\"doc\""), a);
+        // A @jdbctype the JPA rules read before the columndef: another than JSON is no JSON column.
+        assertTrue(a.contains("row.put(\"plain\", text(12));"), a);
+        for (String name : new String[] {"setup", "layout", "doc"}) {
+            assertTrue(
+                    log.contains(
+                            "Bezel." + name + " @writeonly: no value is sent - its column holds JSON, which the test"
+                                    + " makes none of - so the answers are checked for its name only"),
+                    log);
+        }
+        File mybatis = project(model, "contract", "mybatis");
+        String mybatisLog = run(mybatis, "hexagonal", "java");
+        File mongo = project(model.replace("long @id @sequence", "string(24) @id"), "contract", "mongo");
+        String mongoLog = run(mongo, "layered", "java");
+        for (File other : new File[] {mybatis, mongo}) {
+            String o = method(
+                    read(other, "src/test/java/com/acme/shop/BezelContractTest.java"), "answersShowNoWriteOnlyField");
+            for (String name : new String[] {"setup", "layout", "doc"})
+                assertTrue(o.contains("row.put(\"" + name + "\", text(12));"), o);
+        }
+        assertFalse(mybatisLog.contains("its column holds JSON"), mybatisLog);
+        assertFalse(mongoLog.contains("its column holds JSON"), mongoLog);
+    }
+
+    /**
+     * A @ref to a property of the related row that is not its key shows it; only the key sets the relation. One to a
+     * part of a value points at no row: it is said so.
+     */
+    @Test
+    public void aRefToANonKeyPropertyIsSaidSo() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Bevel:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      note: string(30) @writeonly",
+                "      kind: string(10)",
+                "",
+                "  Anvil:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      anvilId: long @id @sequence",
+                "      label:   string(30)",
+                "",
+                "  Forge:",
+                "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+                "    fields:",
+                "      forgeId:    long @id @sequence",
+                "      title:      string(30)",
+                "      anvil:      Anvil @ManyToOne",
+                "      anvilLabel: string(30) @ref(anvil.label) @writeonly",
+                "      bevel:      Bevel @Embedded",
+                "      bevelNote:  string(30) @ref(bevel.note)",
+                "");
+        for (String architecture : new String[] {"hexagonal", "layered"}) {
+            File project = project(model, "contract");
+            String log = run(project, architecture, "java");
+            assertTrue(
+                    log.contains(
+                            "Forge.anvilLabel @writeonly: no value is sent - it shows the anvil's label, and only the key"
+                                    + " sets the relation - so the answers are checked for its name only"),
+                    log);
+            assertFalse(log.contains("Forge.anvilLabel @writeonly: no value is sent - no row is made"), log);
+            assertTrue(
+                    log.contains(
+                            "Forge.bevelNote @writeonly: no value is sent - it shows the bevel's note, a part of a value,"
+                                    + " and the test sends a @ref only where it is a relation's key - so the answers are"
+                                    + " checked for its name only"),
+                    log);
+            assertFalse(log.contains("Forge.bevelNote @writeonly: no value is sent - no row is made"), log);
+        }
+    }
+
+    /** An enumeration coded by a number in another domain is sent by its code, as a field and as a part. */
+    @Test
+    public void anotherDomainsNumberCodedEnumerationIsSentByItsCode() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Reed:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      grade: Rank @writeonly",
+                "      kind:  string(10)",
+                "",
+                "  Fen:",
+                "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+                "    fields:",
+                "      fenId: long @id @sequence",
+                "      title: string(30)",
+                "      rank:  Rank @writeonly",
+                "      reed:  Reed @Embedded",
+                "");
+        String ranks = String.join(
+                "\n",
+                "enumeration:",
+                "  Rank:",
+                "    meta: enum @db(code) @json(code)",
+                "    fields:",
+                "      code: int",
+                "      name: string(20)",
+                "    enum:",
+                "      LOW: 1,Low",
+                "      HIGH: 2,High",
+                "");
+        File project = project(model, "contract");
+        addDomain(project, "ranks", "com.acme.ranks", ranks);
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/FenContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("        row.put(\"rank\", 1);\n        row.put(\"reed\", obj(\"grade\", 1));\n"), a);
+        assertFalse(a.contains("\"LOW\""), a);
+    }
+
+    /**
+     * Five type names that shop and abc both declare, each as another kind, and an enumeration both declare with
+     * other codes. What no answer shows of shop's Forge is made of shop's types: a list of rows, a value, a value's
+     * part, a relation's key, a @ref to a relation's property, an enumeration's code. Inside abc's Satchel, which shop
+     * has none of, it is made of abc's: a value, a list of values, an enumeration's code and a list of them.
+     */
+    @Test
+    public void aTypeTwoDomainsDeclareIsTheOneOfTheDomainThatNamesIt() throws Exception {
+        String shop = String.join(
+                "\n",
+                "enumeration:",
+                "  Tint:",
+                "    meta: enum @db(code) @json(code)",
+                "    fields:",
+                "      code:  string(3) @code",
+                "      label: string(20)",
+                "    enum:",
+                "      RED:  RED, Red",
+                "      BLUE: BLU, Blue",
+                "",
+                "entity:",
+                "  Leaf:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      leafId: long @id @sequence",
+                "      title:  string(20)",
+                "",
+                "  Hasp:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      haspId: long @id @sequence",
+                "      label:  string(20)",
+                "",
+                "  Anvil:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      anvilId: long @id @sequence",
+                "      label:   string(30)",
+                "",
+                "  Coin:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      face: int!",
+                "",
+                "  Bevel:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      note: string(30) @writeonly",
+                "      kind: string(10)",
+                "",
+                "  Forge:",
+                "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete\")",
+                "    fields:",
+                "      forgeId:    long @id @sequence",
+                "      title:      string(30)",
+                "      leaves:     List<Leaf> @OneToMany @dtype(List<LeafDTO>) @writeonly",
+                "      coin:       Coin @Embedded @writeonly",
+                "      bevel:      Bevel @Embedded",
+                "      hasp:       Hasp @ManyToOne @writeonly",
+                "      anvil:      Anvil @ManyToOne",
+                "      anvilLabel: string(30) @ref(anvil.label) @writeonly",
+                "      tint:       Tint @writeonly @column(forge_tint)",
+                "      satchel:    Satchel @Embedded",
+                "");
+        String abc = String.join(
+                "\n",
+                "enumeration:",
+                "  Tint:",
+                "    meta: enum @db(code) @json(code)",
+                "    fields:",
+                "      code:  int",
+                "      label: string(20)",
+                "    enum:",
+                "      DARK:  7, Dark",
+                "      LIGHT: 8, Light",
+                "",
+                "entity:",
+                "  Leaf:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      shade: string(10)",
+                "",
+                "  Hasp:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      label: string(20)",
+                "",
+                "  Anvil:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      label: string(30)",
+                "",
+                "  Coin:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      mint: string(8)!",
+                "",
+                "  Bevel:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      seal: string(20) @writeonly",
+                "      kind: string(10)",
+                "",
+                "  Satchel:",
+                "    meta: entity @embeddable",
+                "    fields:",
+                "      strap: string(16) @writeonly",
+                "      coin:  Coin! @Embedded",
+                "      tags:  List<Leaf> @writeonly",
+                "      tint:  Tint @writeonly",
+                "      tints: List<Tint> @writeonly",
+                "");
+        String said = " - so the answers are checked for its name only";
+        for (String language : new String[] {"java", "kotlin"}) {
+            File project = project(shop, "contract");
+            addDomain(project, "abc", "com.acme.abc", abc);
+            String log = run(project, "hexagonal", language);
+            boolean kotlin = "kotlin".equals(language);
+            String a = method(
+                    read(
+                            project,
+                            "src/test/" + language + "/com/acme/shop/ForgeContractTest." + (kotlin ? "kt" : "java")),
+                    "answersShowNoWriteOnlyField");
+            String put = kotlin ? "        row[\"%s\"] = %s\n" : "        row.put(\"%s\", %s);\n";
+            assertAll(
+                    language,
+                    () -> assertTrue(
+                            log.contains("Forge.leaves @writeonly: no value is sent - a list of rows" + said), log),
+                    () -> assertTrue(a.contains(String.format(put, "coin", "obj(\"face\", num(\"1\"))")), a),
+                    () -> assertTrue(a.contains(String.format(put, "bevel", "obj(\"note\", text(12))")), a),
+                    () -> assertTrue(
+                            a.contains(String.format(put, "haspId", "createdId(HASP, newHasp(), \"haspId\")")), a),
+                    () -> assertTrue(
+                            log.contains(
+                                    "Forge.anvilLabel @writeonly: no value is sent - it shows the anvil's label, and"
+                                            + " only the key sets the relation" + said),
+                            log),
+                    () -> assertTrue(a.contains(String.format(put, "tint", "\"RED\"")), a),
+                    () -> assertTrue(
+                            a.contains(String.format(
+                                    put,
+                                    "satchel",
+                                    "obj(\"strap\", text(12), \"coin\", obj(\"mint\", text(8)), \"tint\", 7, \"tints\","
+                                            + " list(7))")),
+                            a),
+                    () -> assertTrue(
+                            log.contains(
+                                    "Forge.satchel.tags @writeonly: no value is sent - the test makes no member of Leaf"
+                                            + said),
+                            log));
+        }
+    }
+
+    /**
+     * A relation's key whose row the test cannot make - the related entity takes a value the generator makes none of
+     * for each row - is not sent: the answers are checked for its name only, no row of it is made, and the summary
+     * says so.
+     */
+    @Test
+    public void aRelationKeyWhoseRowCannotBeMadeIsCheckedByName() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Holder:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      holderId: long @id @sequence",
+                "      opened:   date! @unique",
+                "",
+                "  Vault:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      vaultId: long @id @sequence",
+                "      title:   string(30)",
+                "      payee:   Holder @ManyToOne @writeonly",
+                "");
+        File project = project(model, "contract");
+        String log = run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/VaultContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("\"payeeHolderId\", null"), a);
+        assertFalse(a.contains("createdId(HOLDER"), a);
+        assertFalse(a.contains("row.put(\"payeeHolderId\""), a);
+        assertTrue(
+                log.contains(
+                        "Vault.payeeHolderId @writeonly: no value is sent - no row is made for it to point at - so the"
+                                + " answers are checked for its name only"),
+                log);
+    }
+
+    /** A root whose rows the project makes, with nothing else of the export: the file is only the answers' test's; and another root. */
+    private static final String LEDGER = String.join(
+            "\n",
+            "entity:",
+            "  Ledger:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"read,search,update,export\")",
+            "    fields:",
+            "      ledgerId: long @id @sequence",
+            "      note:     string(40) @writeonly",
+            "",
+            "  Tag:",
+            "    meta: entity @root @editable @expose(20)",
+            "    fields:",
+            "      tagId: long @id @sequence",
+            "      name:  string(20)!",
+            "");
+
+    /**
+     * The support class's comment says what its tests do: the export's file and its limit only where those are
+     * tested, the file only where the answers' tests look at one.
+     */
+    @Test
+    public void theSupportClassSaysOnlyWhatItsTestsDo() throws Exception {
+        // The answers only: no export.
+        File answers = project(ANSWERS, "contract");
+        run(answers, "layered", "java");
+        String a = read(answers, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                a.contains(" * The tests of what no answer shows make a row with a value of each field a request\n"),
+                a);
+        assertFalse(a.contains("export's file"), a);
+        assertFalse(a.contains("The tests of the export"), a);
+
+        // The export only as the answers' test reads it: of a row the project makes, through the update.
+        File ledger = project(LEDGER, "contract");
+        run(ledger, "hexagonal", "java");
+        File support = new File(ledger, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String row = "\n    protected Map<String, Object> newLedgerRow() throws Exception {\n"
+                + "        return obj(\"ledgerId\", 1L);\n"
+                + "    }\n";
+        Files.write(
+                support.toPath(),
+                atTheEnd(read(ledger, "src/test/java/com/acme/shop/ShopContractSupport.java"), row)
+                        .getBytes(StandardCharsets.UTF_8));
+        run(ledger, "hexagonal", "java");
+        String l = read(ledger, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(read(ledger, "src/test/java/com/acme/shop/LedgerContractTest.java")
+                .contains("    void exportShowsNoWriteOnlyField() throws Exception {\n"));
+        assertTrue(l.contains("    protected MvcResult exportOf(String path, Object body) throws Exception {\n"), l);
+        assertFalse(l.contains("The tests of the export send the search's body"), l);
+        assertTrue(l.contains("in each\n * row of the answers and in the export's file (assertShowsNone)"), l);
+
+        // Both: each says its own.
+        File both = project(HIDDEN, "contract");
+        run(both, "hexagonal", "java");
+        String b = read(both, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(
+                b.contains(" * The tests of the export send the search's body to POST .../export (exportOf) and\n"), b);
+        assertTrue(b.contains("in each\n * row of the answers and in the export's file (assertShowsNone)"), b);
+    }
+
+    /** The value is looked for only where it is text the test makes unique: not a pattern's, a short text, a number. */
+    @Test
+    public void aPatternsValueIsCheckedByName() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Member:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      memberId: long @id @sequence",
+                "      secret:   string(255) @password @pattern('^(?=.*[A-Za-z]).+$')",
+                "      note:     string(40) @writeonly",
+                "      code:     string(6) @writeonly",
+                "      tally:    int @writeonly",
+                "");
+        File project = project(model, "contract");
+        run(project, "hexagonal", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/MemberContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("\"secret\", null"), a);
+        assertTrue(a.contains("        row.put(\"secret\", "), a);
+        assertTrue(a.contains("\"note\", row.get(\"note\")"), a);
+        assertTrue(a.contains("        row.put(\"code\", text(6));\n"), a);
+        assertTrue(a.contains("\"code\", null"), a);
+        assertTrue(a.contains("        row.put(\"tally\", num("), a);
+        assertTrue(a.contains("\"tally\", null"), a);
+    }
+
+    /**
+     * A support class kept without assertShowsNone, or without signInAnswer, loses the tests of what no answer
+     * shows - all of them, one group - and keeps every other; the summary names the member. The group is the
+     * first left out.
+     */
+    @Test
+    public void aKeptSupportClassWithoutTheAnswerMembersKeepsItsOtherTests() throws Exception {
+        File project = project(ACCESS, "contract");
+        run(project, "hexagonal", "java");
+        File support = new File(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String generated = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        String full = read(project, "src/test/java/com/acme/shop/StaffContractTest.java");
+        String kept = generated.replaceAll(
+                "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected void assertShowsNone\\(.*?\\n    }\\n\\n", "");
+        assertFalse(kept.contains("assertShowsNone("), kept);
+        Files.write(support.toPath(), kept.getBytes(StandardCharsets.UTF_8));
+        String log = run(project, "hexagonal", "java");
+        assertTrue(
+                log.contains("Shop: ShopContractSupport has no assertShowsNone(...) - add the members from"
+                        + " build/elasticore/contract/ShopContractSupport.java, the version this run generated; the"
+                        + " tests of what no answer shows are not written"),
+                log);
+        String t = read(project, "src/test/java/com/acme/shop/StaffContractTest.java");
+        assertFalse(t.contains("answersShowNoWriteOnlyField"), t);
+        assertFalse(t.contains("signInShowsNoPassword"), t);
+        assertTrue(t.contains("    void readLetsInAUserOnTheirRow() throws Exception {\n"), t);
+        // Its two: the answers' and the sign-in's.
+        assertEquals(full.split("    @Test\n", -1).length - 2, t.split("    @Test\n", -1).length, t);
+        assertTrue(log.contains("contract tests: " + tests(project, "src/test/java/com/acme/shop") + " written"), log);
+
+        // Without signInAnswer: the whole group goes, the answers' test too.
+        String noSignIn = generated.replaceAll(
+                "(?s)    /\\*\\*(?:(?!\\*/).)*\\*/\\n    protected MvcResult signInAnswer\\(.*?\\n    }\\n\\n", "");
+        assertFalse(noSignIn.contains("signInAnswer("), noSignIn);
+        Files.write(support.toPath(), noSignIn.getBytes(StandardCharsets.UTF_8));
+        String second = run(project, "hexagonal", "java");
+        assertTrue(
+                second.contains("Shop: ShopContractSupport has no signInAnswer(...) - add the members from"), second);
+        String u = read(project, "src/test/java/com/acme/shop/StaffContractTest.java");
+        assertFalse(u.contains("answersShowNoWriteOnlyField"), u);
+        assertFalse(u.contains("signInShowsNoPassword"), u);
+        assertTrue(u.contains("    void readLetsInAUserOnTheirRow() throws Exception {\n"), u);
+
+        // Left out first, with and without each of the cases inside the tests of @access: 12 x 8 - 1 sets.
+        assertEquals(ContractTestSource.Groups.ANSWER_GUARD, ContractTestSource.Groups.LEFT_OUT[0]);
+        assertEquals(95, ContractTestSource.Groups.LEFT_OUT.length);
+        assertEquals(
+                95,
+                java.util.Arrays.stream(ContractTestSource.Groups.LEFT_OUT)
+                        .distinct()
+                        .count());
+        assertEquals(
+                "the tests of what no answer shows",
+                ContractTestSource.Groups.omitted(ContractTestSource.Groups.ANSWER_GUARD));
+        assertEquals(
+                "the tests of @access and the tests of what no answer shows",
+                ContractTestSource.Groups.omitted(
+                        ContractTestSource.Groups.ACCESS | ContractTestSource.Groups.ANSWER_GUARD));
+    }
+
+    /** Only what a request writes and no answer shows: a password and a write-only text, with the export. */
+    private static final String HIDDEN = String.join(
+            "\n",
+            "entity:",
+            "  Vault:",
+            "    meta: entity @root @editable @expose(pageSize=20, methods=\"create,read,search,update,delete,export\")",
+            "    fields:",
+            "      vaultId: long @id @sequence",
+            "      title:   string(30)",
+            "      pin:     string(255) @password",
+            "      note:    string(40) @writeonly",
+            "");
+
+    /** The same tests over MyBatis and MongoDB, in Java and Kotlin. */
+    @Test
+    public void theAnswerTestsOverMyBatisAndMongoDb() throws Exception {
+        String[][] runs = {
+            {"mybatis", "hexagonal", "java"},
+            {"mybatis", "layered", "kotlin"},
+            {"mongo", "layered", "java"},
+            {"mongo", "hexagonal", "kotlin"}
+        };
+        for (String[] r : runs) {
+            boolean kotlin = "kotlin".equals(r[2]);
+            String model = "mongo".equals(r[0]) ? HIDDEN.replace("long @id @sequence", "string(24) @id") : HIDDEN;
+            File project = project(model, "contract", r[0]);
+            run(project, r[1], r[2]);
+            String t = read(
+                    project,
+                    kotlin
+                            ? "src/test/kotlin/com/acme/shop/VaultContractTest.kt"
+                            : "src/test/java/com/acme/shop/VaultContractTest.java");
+            String where = String.join(" ", r) + "\n" + t;
+            assertTrue(
+                    method(t, "answersShowNoWriteOnlyField")
+                            .contains(
+                                    kotlin
+                                            ? "        row[\"note\"] = text(12)\n"
+                                            : "        row.put(\"note\", text(12));\n"),
+                    where);
+            assertTrue(
+                    method(t, "exportShowsNoWriteOnlyField")
+                            .contains(
+                                    "        assertShowsNone(exportOf(VAULT, obj(\"search\", obj(\"vaultId\", id))), hidden)"
+                                            + (kotlin ? "\n" : ";\n")),
+                    where);
+        }
+    }
+
+    /** A composite key: no row is read back by its key - said; another entity's are written. */
+    @Test
+    public void aCompositeKeyIsSaidNotChecked() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Slot:",
+                "    meta: entity @expose(pageSize=20, methods=\"create,read,search\")",
+                "    fields:",
+                "      shelf: string(5) @id",
+                "      place: string(5) @id",
+                "      name:  string(20)!",
+                "      code:  string(40) @writeonly",
+                "",
+                "  Vault:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      vaultId: long @id @sequence",
+                "      note:    string(40) @writeonly",
+                "");
+        File project = project(model, "contract", "jpa");
+        String log = run(project, "hexagonal", "java");
+        assertTrue(log.contains("Slot @writeonly: a composite key - no row is read back by its key"), log);
+        assertFalse(read(project, "src/test/java/com/acme/shop/SlotContractTest.java")
+                .contains("answersShow"));
+        assertTrue(read(project, "src/test/java/com/acme/shop/VaultContractTest.java")
+                .contains("    void answersShowNoWriteOnlyField() throws Exception {\n"));
+    }
+
+    /**
+     * Each row of an answer is read by path - one row, or each of a page's - not scanned deep: a hidden name and
+     * number beside a nested row that shows a name, in a page that shows its number, are names at the row's level.
+     */
+    @Test
+    public void theAnswersAreCheckedRowByRowByPath() throws Exception {
+        String model = String.join(
+                "\n",
+                "entity:",
+                "  Plate:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      plateId: long @id @sequence",
+                "      name:    string(30)!",
+                "",
+                "  Tally:",
+                "    meta: entity @root @editable @expose(20)",
+                "    fields:",
+                "      tallyId: long @id @sequence",
+                "      name:    string(30) @writeonly",
+                "      number:  int @writeonly",
+                "      plate:   Plate! @ManyToOne",
+                "");
+        File project = project(model, "contract");
+        run(project, "layered", "java");
+        String a = method(
+                read(project, "src/test/java/com/acme/shop/TallyContractTest.java"), "answersShowNoWriteOnlyField");
+        assertTrue(a.contains("obj(\"name\", row.get(\"name\"), \"number\", null)"), a);
+        String s = read(project, "src/test/java/com/acme/shop/ShopContractSupport.java");
+        assertTrue(s.contains("    private List<Map<?, ?>> answerRows(String text) {\n"), s);
+        assertFalse(s.contains("$.."), s);
+        assertFalse(s.contains("$[*]"), s);
+        File kotlin = project(model, "contract");
+        run(kotlin, "layered", "kotlin");
+        String ks = read(kotlin, "src/test/kotlin/com/acme/shop/ShopContractSupport.kt");
+        assertTrue(ks.contains("    private fun answerRows(text: String): List<Map<*, *>> {\n"), ks);
+        assertFalse(ks.contains("$.."), ks);
+    }
+
+    /**
+     * The blocks of the support class - of @Mask and @encrypt, of what no answer shows, of the export - declare no
+     * member twice, in Java and Kotlin: the readers assertShowsNone needs are its own, named apart.
+     */
+    @Test
+    public void theSupportBlocksDeclareNoMemberTwice() throws Exception {
+        String model = PRIVATE.replace(
+                        "    meta: entity @root @editable @expose(20)",
+                        "    meta: entity @root @editable @expose(pageSize=20,"
+                                + " methods=\"create,read,search,update,delete,export\")")
+                .replace(
+                        "      name:     string(30)!\n",
+                        "      name:     string(30)!\n      note:     string(40) @writeonly\n");
+        for (String language : new String[] {"java", "kotlin"}) {
+            File project = project(model, "contract", "jpa", MASKS);
+            run(project, "hexagonal", language);
+            boolean kotlin = "kotlin".equals(language);
+            String s = read(
+                    project,
+                    kotlin
+                            ? "src/test/kotlin/com/acme/shop/ShopContractSupport.kt"
+                            : "src/test/java/com/acme/shop/ShopContractSupport.java");
+            String t = read(
+                    project,
+                    kotlin
+                            ? "src/test/kotlin/com/acme/shop/MemberContractTest.kt"
+                            : "src/test/java/com/acme/shop/MemberContractTest.java");
+            // All three blocks are there.
+            assertTrue(t.contains("answersShowNoWriteOnlyField()") && t.contains("exportShowsNoWriteOnlyField()"), t);
+            assertTrue(
+                    t.contains("IsShownMasked()") && t.contains("exportAboveMaxRowsIsRefusedBeforeAnythingIsWritten()"),
+                    t);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                            kotlin
+                                    ? "(?m)^    (?:protected|private)(?: open)? fun (?:<[^>]*> )?(\\w+)\\(([^)]*)\\)"
+                                    : "(?m)^    (?:protected|private)(?: static)?(?: final)? [\\w<>?,\\[\\] ]+? (\\w+)\\(([^)]*)\\)")
+                    .matcher(s);
+            java.util.Set<String> seen = new java.util.HashSet<String>();
+            int members = 0;
+            while (m.find()) {
+                // The parameters' types: Java's without their names, Kotlin's after them.
+                String types = kotlin
+                        ? m.group(2).replaceAll("\\w+\\s*:\\s*", "")
+                        : m.group(2).replaceAll("\\s+\\w+(?=,|$)", "");
+                assertTrue(seen.add(m.group(1) + "(" + types + ")"), language + ": " + m.group(1) + " twice\n" + s);
+                members++;
+            }
+            assertTrue(members > 40, language + ": " + members + "\n" + s);
+            for (String reader :
+                    new String[] {"rowsOf(MvcResult)", "records(MvcResult)", "answerRows(String)", "fileRecords(String)"
+                    }) {
+                assertTrue(seen.contains(reader), language + ": " + reader + " " + seen);
+            }
+        }
     }
 
     // ---- helpers ----------------------------------------------------------------------

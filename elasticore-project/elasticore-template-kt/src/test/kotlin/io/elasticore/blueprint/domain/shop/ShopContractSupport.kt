@@ -171,6 +171,18 @@ abstract class ShopContractSupport {
         return Caller(value(made, "agentId"), signedInAs.request.getSession(false) as MockHttpSession?, signedInAs.response.cookies)
     }
 
+    /** The answer of the generated sign-in to a principal made as signIn(role) makes it. */
+    protected fun signInAnswer(role: String?): MvcResult {
+        val principal = obj("login", text(12), "secret", text(12))
+        if (role != null) principal["grade"] = role
+        val made = asSystem(MockMvcRequestBuilders.post(PRINCIPAL)
+            .contentType(MediaType.APPLICATION_JSON).content(json(principal)))
+        Assertions.assertTrue(ok(made)) { "the principal to sign in as was not made: " + answer(made) }
+        return mvc.perform(request(MockMvcRequestBuilders.post(PRINCIPAL + "/signin")
+            .contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON)
+            .content(json(obj("login", principal["login"], "secret", principal["secret"]))))).andReturn()
+    }
+
     /** The request as this caller - or as a visitor, for null: with what request(...) adds, and no other session. */
     protected fun sentBy(caller: Caller?, builder: MockHttpServletRequestBuilder): MvcResult {
         builder.accept(MediaType.APPLICATION_JSON)
@@ -388,6 +400,127 @@ abstract class ShopContractSupport {
         Assertions.assertNotNull(stored, "nothing is stored")
         Assertions.assertNotEquals(sent, stored, "the column holds the plain value")
         if (sent.length >= 6) Assertions.assertFalse(stored!!.contains(sent)) { "the column holds the plain value: $stored" }
+    }
+
+    // ---- the tests of what no answer shows
+
+    /**
+     * The answer was let in (2xx; refused as succeeded says) and none of its rows holds these: no value at
+     * the path - a name shown with null holds none - and no text of the value where one is given. A value
+     * that is a map is a property to look inside: an embedded value. A file - whose titles may be labels -
+     * holds a row and none of the values, and a name given a map is the title of a column the request asks
+     * for by that name: each of its cells a JSON object holding none of those.
+     */
+    protected fun assertShowsNone(result: MvcResult, hidden: Map<String, Any?>) {
+        succeeded(result, "the answer")
+        val said = answer(result)
+        val text = body(result).removePrefix("\uFEFF")
+        val type = result.response.contentType
+        if (type != null && type.startsWith("text/csv")) {
+            val records = fileRecords(text)
+            Assertions.assertTrue(records.size > 1) { "the file holds no row: $said" }
+            val header = records[0]
+            for ((name, value) in hidden) {
+                if (value !is Map<*, *>) continue
+                val at = header.indexOf(name)
+                Assertions.assertTrue(at >= 0) { "the file has no column $name: $said" }
+                for (record in records.drop(1)) {
+                    val cell = record.getOrNull(at).orEmpty()
+                    if (cell.isEmpty()) continue
+                    val json = jsonOf(cell)
+                    Assertions.assertTrue(json is Map<*, *>) { "the cell of $name is no JSON object: $cell" }
+                    assertNoneAt(json as Map<*, *>, value, "$name.", said)
+                }
+            }
+        } else {
+            for (row in answerRows(text)) assertNoneAt(row, hidden, "", said)
+        }
+        for (value in valuesIn(hidden)) {
+            Assertions.assertFalse(text.contains(value)) { "the answer holds the value $value: $said" }
+        }
+    }
+
+    /** The rows of an answer: the one row it is, the rows of its page, or of the list it is. */
+    private fun answerRows(text: String): List<Map<*, *>> {
+        val answer = jsonOf(text)
+        val rows = if (answer is Map<*, *> && answer["content"] is List<*>) answer["content"] else answer
+        return when (rows) {
+            is Map<*, *> -> listOf(rows)
+            is List<*> -> rows.filterIsInstance<Map<*, *>>()
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * The row holds no value under these names (null is none), and none inside a property they give a map for -
+     * which it holds as an object, or not at all (null).
+     */
+    private fun assertNoneAt(row: Map<*, *>, hidden: Map<*, *>, path: String, said: String) {
+        for ((key, value) in hidden) {
+            val name = key.toString()
+            if (value is Map<*, *>) {
+                val inside = row[name]
+                if (inside is Map<*, *>) assertNoneAt(inside, value, "$path$name.", said)
+                else Assertions.assertNull(inside) { "the answer shows $path$name as no object, so its parts cannot be looked for: $said" }
+                continue
+            }
+            Assertions.assertNull(row[name]) { "the answer shows $path$name: $said" }
+        }
+    }
+
+    /** The texts of the values given, inside a map too. */
+    private fun valuesIn(hidden: Map<*, *>): List<String> =
+        hidden.values.flatMap { if (it is Map<*, *>) valuesIn(it) else listOfNotNull(it?.toString()) }
+
+    /** A text as JSON - an answer, a cell of a file; null where it is none. */
+    private fun jsonOf(text: String?): Any? {
+        if (text.isNullOrEmpty()) return null
+        return try {
+            JsonPath.read<Any?>(text, "\$")
+        } catch (notJson: RuntimeException) {
+            null
+        }
+    }
+
+    /** The records of a CSV file's text (RFC 4180), a quoted cell read whole. */
+    private fun fileRecords(text: String): List<List<String>> {
+        val records = ArrayList<List<String>>()
+        var record = ArrayList<String>()
+        val cell = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (quoted) {
+                if (ch != '"') {
+                    cell.append(ch)
+                } else if (i + 1 < text.length && text[i + 1] == '"') {
+                    cell.append(ch)
+                    i++
+                } else {
+                    quoted = false
+                }
+            } else if (ch == '"') {
+                quoted = true
+            } else if (ch == ',') {
+                record.add(cell.toString())
+                cell.setLength(0)
+            } else if (ch == '\r' || ch == '\n') {
+                if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                record.add(cell.toString())
+                cell.setLength(0)
+                records.add(record)
+                record = ArrayList()
+            } else {
+                cell.append(ch)
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || record.isNotEmpty()) {
+            record.add(cell.toString())
+            records.add(record)
+        }
+        return records
     }
 
     // ---- the tests of the export
